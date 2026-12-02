@@ -1,6 +1,7 @@
 package app.codeeditor
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -33,6 +34,7 @@ class TokenSpan(@JvmField var color: Int) : CharacterStyle(), UpdateAppearance {
  *  - Syntax highlighting only for the visible window (+ one screen of margin each side).
  *  - Line-number gutter drawn only for visible lines, with an incremental newline cache.
  */
+@SuppressLint("AppCompatCustomView") // The editor manages its own styling and input filters.
 class CodeEditText(ctx: Context) : EditText(ctx) {
     var tabStr = "    "
     var autoIndent = true
@@ -95,7 +97,6 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         overScrollMode = OVER_SCROLL_NEVER
         isVerticalScrollBarEnabled = false
         setLineSpacing(0f, 1.18f)
-        breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
         hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
         filters = arrayOf(InputFilter { src, s, e, dest, ds, _ ->
             if (!rawEdit && autoIndent && e - s == 1 && src[s] == '\n') {
