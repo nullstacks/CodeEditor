@@ -519,13 +519,13 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(ok) { _, _ -> run() }.setNegativeButton("Cancel", null).show()
     }
 
-    private fun nameOf(u: Uri): String {
+    private fun nameOf(u: Uri, fallback: String = u.lastPathSegment?.substringAfterLast('/') ?: "file.txt"): String {
         try {
             contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) return it.getString(0)
+                if (it.moveToFirst()) it.getString(0)?.takeIf { name -> name.isNotBlank() }?.let { return it }
             }
         } catch (_: Exception) {}
-        return u.lastPathSegment?.substringAfterLast('/') ?: "file.txt"
+        return fallback
     }
 
     private fun decode(b: ByteArray): String = when {
@@ -769,11 +769,20 @@ class MainActivity : AppCompatActivity() {
         val dlg = AlertDialog.Builder(this, dlgTheme()).setTitle("Rename file").setView(box)
             .setPositiveButton("Rename") { _, _ -> doRename(d, et.text.toString().trim()) }
             .setNegativeButton("Cancel", null).create()
+        et.setOnEditorActionListener { _, actionId, event ->
+            if (event?.keyCode == KeyEvent.KEYCODE_ENTER) {
+                if (event.action == KeyEvent.ACTION_UP) dlg.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                true
+            } else if (actionId == EditorInfo.IME_ACTION_DONE) {
+                dlg.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                true
+            } else false
+        }
         dlg.setOnShowListener {
             et.requestFocus()
             val dot = d.name.lastIndexOf('.')
             et.setSelection(0, if (dot > 0) dot else d.name.length)     // select the base name, keep the extension
-            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(et, 0)
+            dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         }
         dlg.show()
     }
@@ -795,19 +804,21 @@ class MainActivity : AppCompatActivity() {
                     android.provider.DocumentsContract.renameDocument(contentResolver, u, newName)
                         ?: throw Exception("this location doesn't support renaming — use Save as…")
                 }
-                runOnUiThread { applyRename(d, res, newName) }
+                // Some providers return a new URI before its display name is available.
+                val displayName = nameOf(res, newName)
+                runOnUiThread { applyRename(d, res, displayName) }
             } catch (e: Exception) {
                 runOnUiThread { toast("Can't rename: ${e.message ?: "not supported here"}") }
             }
         }
     }
 
-    private fun applyRename(d: Doc, nu: Uri?, wanted: String) {
+    private fun applyRename(d: Doc, nu: Uri?, displayName: String) {
         if (nu != null) {
             d.uri = nu
             try { contentResolver.takePersistableUriPermission(nu, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) {}
-            d.name = nameOf(nu)
-        } else d.name = wanted
+        }
+        d.name = displayName
         if (docs.getOrNull(cur) === d) editor.lang = Langs.forName(d.name)     // new extension → new syntax highlighting
         refreshTabs(); updateTitle()
         toast("Renamed to ${d.name}")
