@@ -1,30 +1,62 @@
-# Code Editor — fast code & text editor for Android
+<p align="center">
+  <img src="branding/play-store-icon-512.png" width="88" alt="Code Editor app icon">
+</p>
 
-Open in Android Studio (Koala or newer) and select Run, or build with `./gradlew assembleDebug`
-(`.\gradlew.bat assembleDebug` on Windows). The app supports Android 7.0 and later.
+<h1 align="center">Code Editor</h1>
 
-Set `CODEEDITOR_KEYSTORE` and `CODEEDITOR_STOREPASS` to your release signing credentials and
-set `CODEEDITOR_KEYALIAS` if the key alias differs from `nullstacks`.
-Run `./gradlew assembleRelease` (`.\gradlew.bat assembleRelease` on Windows). The APK is written
-to `app/build/outputs/apk/release/`. Without signing credentials, Gradle builds an unsigned release APK.
+<p align="center">A code and plain-text editor for Android with syntax highlighting, tabs, and find and replace.</p>
 
-Icon: adaptive launcher icon (drawable/ic_launcher_*.xml, themed monochrome for Android 13+).
-Store/brand assets are in branding/ (play-store-icon-512.png, logo-1024.png, logo.svg).
+<p align="center">
+  <a href="https://github.com/nullstacks/CodeEditor/releases/latest">Download the signed APK</a> · Android 7.0+
+</p>
 
-## Find & replace
-Tap the search icon (or Ctrl+F). Ctrl+H opens it with the replace row; F3 / Shift+F3 jump to the next / previous match.
-- Options: `Aa` match case, `W` whole word, `.*` regular expression (`^` / `$` work per line).
-- Replace-all and regex replacement understand `$1`..`$9` for groups and `\n`, `\t`; "Replace" replaces the selected match and jumps to the next, "All" replaces everything in one undoable edit.
-- All matches in the visible part of the file are highlighted, the status shows "3 of 12".
-- Selecting text and opening the bar pre-fills the search.
+## Screenshots
 
-## Rename
-Menu ▸ Rename file…, or long-press a tab. Works for any location whose provider supports renaming (local storage, Downloads, most cloud providers); otherwise use Save as…
+<table>
+  <tr>
+    <th>Code editing</th>
+    <th>Find and replace</th>
+    <th>Editor settings</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/editor.png" width="260" alt="Kotlin source with syntax highlighting, line numbers, and two open tabs"></td>
+    <td><img src="docs/screenshots/find-and-replace.png" width="260" alt="Find and replace in a Kotlin file, with matches highlighted in the editor"></td>
+    <td><img src="docs/screenshots/settings.png" width="260" alt="Settings showing a code preview, theme choices, and typography controls"></td>
+  </tr>
+</table>
 
-## Performance notes
-- Search runs on a String snapshot of the document (rebuilt only after an edit), never on the live Editable.
-- Plain-text search uses a block-copy scanner; counting and replace-all run on a background thread and are cancelled by newer searches.
-- Replace-all only rewrites the span between the first and last match.
-- Match highlights are computed for the visible window only; nothing is stored per match.
-- Line numbers and cursor position reuse checkpoints across the document. Edits invalidate only the affected suffix, and the status bar maintains the total from the edited ranges.
-- Opening a file reads at most 24 MB and fails early instead of loading a huge file into memory.
+## Features
+
+- **Syntax highlighting** by file extension for Kotlin, Java, Python, JavaScript, TypeScript, Rust, JSON, Markdown, and more.
+- **Tabbed editing** with line numbers, auto-indent, undo and redo, optional word wrap, and a symbol bar for common coding characters.
+- **Find and replace** with match case, whole-word matching, regular expressions, visible match highlights, and replace all in one undoable edit.
+- **File management** through Android’s document picker, including opening multiple files, saving copies, and renaming when the storage provider supports it.
+- **Editor preferences** for theme, accent colour, font, text spacing, indentation, and optional autosave.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+O | Open files |
+| Ctrl+S | Save the active file |
+| Ctrl+F | Find |
+| Ctrl+H | Find and replace |
+| F3 / Shift+F3 | Next / previous match while Find is open |
+
+Regex replacements support capture groups (`$1` through `$9`), newlines (`\n`), and tabs (`\t`).
+
+## Build from source
+
+Use JDK 17 and Android SDK Platform 34. Open the project in Android Studio and select **Run**, or build from the repository root with the Gradle wrapper.
+
+```sh
+./gradlew assembleDebug
+```
+
+On Windows, run `.\gradlew.bat assembleDebug`. The debug APK is written to `app/build/outputs/apk/debug/`.
+
+For a signed release, set `CODEEDITOR_KEYSTORE` to the keystore path and `CODEEDITOR_STOREPASS` to its password. Set `CODEEDITOR_KEYALIAS` if your alias differs from `nullstacks`. Run `./gradlew assembleRelease` (or `.\gradlew.bat assembleRelease` on Windows). Release APKs are written to `app/build/outputs/apk/release/`. The release build is unsigned when the keystore is unset.
+
+## Performance
+
+Syntax and search highlighting are limited to the visible area and nearby lines. The editor caches line positions for scrolling and cursor jumps, and updates the total line count from edits. Search counting and replace all run in the background on a text snapshot. Files larger than 24 MB are rejected before loading into the editor.
