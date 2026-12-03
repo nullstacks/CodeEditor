@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="branding/play-store-icon-512.png" width="88" alt="Code Editor app icon">
+  <img src="branding/play-store-icon-512.png" width="96" alt="Cloud with code brackets on a purple background">
 </p>
 
 <h1 align="center">Code Editor</h1>
@@ -24,6 +24,10 @@
     <td><img src="docs/screenshots/settings.png" width="260" alt="Settings showing a code preview, theme choices, and typography controls"></td>
   </tr>
 </table>
+
+## Install or update
+
+Download the signed APK and open it on an Android 7.0 or newer device. To update an earlier GitHub build, install the APK over it.
 
 ## Features
 

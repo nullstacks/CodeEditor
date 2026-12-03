@@ -285,7 +285,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         col.addView(reset, lp(MATCH, WRAP).apply { topMargin = dp(24) })
-        col.addView(tv("Code Editor 1.0", 12f, pal.sub).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, 0) }, lp(MATCH, WRAP))
+        col.addView(tv("Code Editor ${BuildConfig.VERSION_NAME}", 12f, pal.sub).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, 0) }, lp(MATCH, WRAP))
         return root
     }
 }
