@@ -63,4 +63,6 @@ For a signed release, set `CODEEDITOR_KEYSTORE` to the keystore path and `CODEED
 
 ## Performance
 
+At startup, the editor builds the first tab once. It creates Find and Replace controls when first opened and loads the syntax-language registry on demand.
+
 Syntax and search highlighting are limited to the visible area and nearby lines. The editor caches line positions for scrolling and cursor jumps, and updates the total line count from edits. Plain-text search scans in linear time. Match counting, large-file and regex find navigation, and replace all run in the background on a text snapshot. Autosave writes files on the I/O thread. Files larger than 24 MB are rejected before loading into the editor.

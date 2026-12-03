@@ -95,10 +95,11 @@ object Langs {
     private fun hl(n: String) = Lang(n, hash, makeWords = { hashSet }, caps = true)
 
     val PLAIN = Lang("Plain text", null)
-    private val map = HashMap<String, Lang>()
-    private fun reg(l: Lang, vararg ext: String) = ext.forEach { map[it] = l }
-
-    init {
+    private val map by lazy {
+        val languages = HashMap<String, Lang>()
+        fun reg(language: Lang, vararg extensions: String) {
+            extensions.forEach { languages[it] = language }
+        }
         reg(cl("Kotlin"), "kt", "kts"); reg(cl("Java"), "java")
         reg(cl("JavaScript"), "js", "mjs", "cjs", "jsx"); reg(cl("TypeScript"), "ts", "tsx")
         reg(cl("C"), "c", "h"); reg(cl("C++"), "cpp", "cc", "cxx", "hpp", "hh")
@@ -116,10 +117,12 @@ object Langs {
         reg(Lang("CSS", css), "css", "scss", "less")
         reg(Lang("Markdown", md), "md", "markdown")
         reg(Lang("SQL", sql, makeWords = { sqlSet }, ci = true), "sql")
+        languages
     }
 
     fun forName(name: String): Lang {
         val n = name.lowercase()
-        return map[n.substringAfterLast('.', n)] ?: PLAIN
+        val extension = n.substringAfterLast('.', n)
+        return if (extension == "txt") PLAIN else map[extension] ?: PLAIN
     }
 }

@@ -101,12 +101,11 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         pal = S.palette(this)
-        fontSp = S.float(this, "font")
         optCase = S.bool(this, "sCase"); optWord = S.bool(this, "sWord"); optRegex = S.bool(this, "sRegex")
         buildUi()
         setContentView(root)
+        applySettings(pal)
         docs.add(Doc(null, "untitled.txt"))
-        applySettings()
         loadDoc()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -137,7 +136,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        findField.removeCallbacks(findRun)
+        if (::findField.isInitialized) findField.removeCallbacks(findRun)
         editor.removeCallbacks(statsRun)
         invalidateSearch()
         searchEx.shutdownNow()
@@ -217,8 +216,8 @@ class MainActivity : AppCompatActivity() {
         toast(if (on) "Keyboard locked" else "Keyboard unlocked")
     }
 
-    private fun applySettings() {
-        pal = S.palette(this)
+    private fun applySettings(palette: Palette = S.palette(this)) {
+        pal = palette
         applyTheme()
         editor.apply {
             wrap = S.bool(context, "wrap")
@@ -326,60 +325,11 @@ class MainActivity : AppCompatActivity() {
         root.addView(tabsScroll, lp(MATCH, dp(42)))
         root.addView(divider(), lp(MATCH, 1))
 
-        // ---- find / replace bar
         findBar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(dp(10), dp(5), dp(4), dp(5)) }
-        findField = EditText(this).apply {
-            hint = "Find"; textSize = 14f; isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_SEARCH; setPadding(dp(12), 0, dp(12), 0)
-        }
-        replaceField = EditText(this).apply {
-            hint = "Replace with"; textSize = 14f; isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_DONE; setPadding(dp(12), 0, dp(12), 0)
-        }
-        countV = TextView(this).apply { textSize = 12f; maxLines = 1; gravity = Gravity.END or Gravity.CENTER_VERTICAL; ellipsize = TextUtils.TruncateAt.END }
-        themed {
-            findBar.setBackgroundColor(pal.surface)
-            findField.background = rr(pal.bg, 10); findField.setTextColor(pal.text); findField.setHintTextColor(pal.sub)
-            replaceField.background = rr(pal.bg, 10); replaceField.setTextColor(pal.text); replaceField.setHintTextColor(pal.sub)
-            countV.setTextColor(pal.sub)
-        }
-        findField.setOnEditorActionListener { _, _, _ -> find(true); true }
-        replaceField.setOnEditorActionListener { _, _, _ -> replaceOne(); true }
-        findField.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) {
-                invalidateSearch()
-                findField.removeCallbacks(findRun)
-                if (editor.length() > LARGE_SEARCH_DOCUMENT) findField.postDelayed(findRun, 220) else find(true, true)
-            }
-        })
-        val rowA = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        rowA.addView(findField, lp(0, dp(38), 1f))
-        rowA.addView(barIcon(Icons.UP) { find(false) }, lp(dp(40), dp(40)))
-        rowA.addView(barIcon(Icons.DOWN) { find(true) }, lp(dp(40), dp(40)))
-        rowA.addView(barIcon(Icons.CLOSE) { toggleFind(false) }, lp(dp(40), dp(40)))
-        findBar.addView(rowA, lp(MATCH, WRAP))
-
-        val rowB = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), dp(6), 0) }
-        val chipLp = { lp(WRAP, dp(30)).apply { rightMargin = dp(6) } }
-        rowB.addView(toggleChip("Aa", { optCase }) { optCase = it; S.set(this, "sCase", it); find(true, true) }, chipLp())
-        rowB.addView(toggleChip("W", { optWord }) { optWord = it; S.set(this, "sWord", it); find(true, true) }, chipLp())
-        rowB.addView(toggleChip(".*", { optRegex }) { optRegex = it; S.set(this, "sRegex", it); find(true, true) }, chipLp())
-        rowB.addView(toggleChip("Replace", { replaceOn }) { setReplaceVisible(it) }, chipLp())
-        rowB.addView(countV, lp(0, WRAP, 1f))
-        findBar.addView(rowB, lp(MATCH, WRAP))
-
-        replaceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; setPadding(0, dp(4), 0, 0) }
-        replaceRow.addView(replaceField, lp(0, dp(38), 1f))
-        replaceRow.addView(textBtn("Replace") { replaceOne() }, lp(WRAP, dp(38)).apply { leftMargin = dp(6) })
-        replaceRow.addView(textBtn("All") { replaceAll() }, lp(WRAP, dp(38)).apply { leftMargin = dp(2); rightMargin = dp(6) })
-        findBar.addView(replaceRow, lp(MATCH, WRAP))
         root.addView(findBar, lp(MATCH, WRAP))
 
         // ---- editor
         editor = CodeEditText(this)
-        editor.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp)
         editor.onCursor = { updateStatus() }
         editor.onZoom = { f ->
             fontSp = (fontSp * f).coerceIn(8f, 32f)
@@ -627,6 +577,58 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------ find / goto
+    private fun buildFindControls() {
+        val firstThemer = themers.size
+        findField = EditText(this).apply {
+            hint = "Find"; textSize = 14f; isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH; setPadding(dp(12), 0, dp(12), 0)
+        }
+        replaceField = EditText(this).apply {
+            hint = "Replace with"; textSize = 14f; isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE; setPadding(dp(12), 0, dp(12), 0)
+        }
+        countV = TextView(this).apply { textSize = 12f; maxLines = 1; gravity = Gravity.END or Gravity.CENTER_VERTICAL; ellipsize = TextUtils.TruncateAt.END }
+        themed {
+            findBar.setBackgroundColor(pal.surface)
+            findField.background = rr(pal.bg, 10); findField.setTextColor(pal.text); findField.setHintTextColor(pal.sub)
+            replaceField.background = rr(pal.bg, 10); replaceField.setTextColor(pal.text); replaceField.setHintTextColor(pal.sub)
+            countV.setTextColor(pal.sub)
+        }
+        findField.setOnEditorActionListener { _, _, _ -> find(true); true }
+        replaceField.setOnEditorActionListener { _, _, _ -> replaceOne(); true }
+        findField.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                invalidateSearch()
+                findField.removeCallbacks(findRun)
+                if (editor.length() > LARGE_SEARCH_DOCUMENT) findField.postDelayed(findRun, 220) else find(true, true)
+            }
+        })
+        val rowA = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        rowA.addView(findField, lp(0, dp(38), 1f))
+        rowA.addView(barIcon(Icons.UP) { find(false) }, lp(dp(40), dp(40)))
+        rowA.addView(barIcon(Icons.DOWN) { find(true) }, lp(dp(40), dp(40)))
+        rowA.addView(barIcon(Icons.CLOSE) { toggleFind(false) }, lp(dp(40), dp(40)))
+        findBar.addView(rowA, lp(MATCH, WRAP))
+
+        val rowB = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), dp(6), 0) }
+        val chipLp = { lp(WRAP, dp(30)).apply { rightMargin = dp(6) } }
+        rowB.addView(toggleChip("Aa", { optCase }) { optCase = it; S.set(this, "sCase", it); find(true, true) }, chipLp())
+        rowB.addView(toggleChip("W", { optWord }) { optWord = it; S.set(this, "sWord", it); find(true, true) }, chipLp())
+        rowB.addView(toggleChip(".*", { optRegex }) { optRegex = it; S.set(this, "sRegex", it); find(true, true) }, chipLp())
+        rowB.addView(toggleChip("Replace", { replaceOn }) { setReplaceVisible(it) }, chipLp())
+        rowB.addView(countV, lp(0, WRAP, 1f))
+        findBar.addView(rowB, lp(MATCH, WRAP))
+
+        replaceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; setPadding(0, dp(4), 0, 0) }
+        replaceRow.addView(replaceField, lp(0, dp(38), 1f))
+        replaceRow.addView(textBtn("Replace") { replaceOne() }, lp(WRAP, dp(38)).apply { leftMargin = dp(6) })
+        replaceRow.addView(textBtn("All") { replaceAll() }, lp(WRAP, dp(38)).apply { leftMargin = dp(2); rightMargin = dp(6) })
+        findBar.addView(replaceRow, lp(MATCH, WRAP))
+        themers.subList(firstThemer, themers.size).forEach { it() }
+    }
+
     private fun textBtn(label: String, click: () -> Unit): TextView {
         val t = TextView(this).apply {
             text = label; gravity = Gravity.CENTER; textSize = 13f; setPadding(dp(12), 0, dp(12), 0)
@@ -661,6 +663,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleFind(show: Boolean = findBar.visibility != View.VISIBLE, replace: Boolean = false) {
+        if (show && !::findField.isInitialized) buildFindControls()
         findBar.visibility = if (show) View.VISIBLE else View.GONE
         if (show) {
             val a = min(editor.selectionStart, editor.selectionEnd); val b = max(editor.selectionStart, editor.selectionEnd)
