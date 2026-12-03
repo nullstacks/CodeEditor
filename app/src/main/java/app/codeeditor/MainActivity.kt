@@ -26,12 +26,15 @@ import kotlin.math.min
 
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+private const val LARGE_SEARCH_DOCUMENT = 200_000
 
 class MainActivity : AppCompatActivity() {
 
     private class Doc(var uri: Uri?, var name: String, var text: String = "", var crlf: Boolean = false) {
         var dirty = false; var rev = 0; var sel = 0; var scroll = 0; var lines = 0
     }
+
+    private data class AutoSave(val doc: Doc, val uri: Uri, val text: String, val crlf: Boolean, val revision: Int)
 
     private val docs = ArrayList<Doc>()
     private var cur = 0
@@ -48,6 +51,8 @@ class MainActivity : AppCompatActivity() {
     private var snap: String? = null          // String copy of the document, rebuilt only after an edit
     private var snapDoc: Doc? = null
     private var snapRev = -1
+    private var cachedQuery: Query? = null
+    @Volatile private var findGen = 0
     @Volatile private var searchGen = 0
     private val searchEx = Executors.newSingleThreadExecutor()
     private val chipPainters = ArrayList<() -> Unit>()
@@ -131,11 +136,25 @@ class MainActivity : AppCompatActivity() {
         if (S.bool(this, "autosave")) autoSaveAll()
     }
 
-    private fun prepare(t0: String, d: Doc): String {
+    override fun onDestroy() {
+        findField.removeCallbacks(findRun)
+        editor.removeCallbacks(statsRun)
+        invalidateSearch()
+        searchEx.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun prepare(t0: String, crlf: Boolean): String {
         var t = t0
         if (S.bool(this, "trim")) t = trimTrailing(t)
         if (S.bool(this, "finalnl") && t.isNotEmpty() && !t.endsWith("\n")) t += "\n"
-        return if (d.crlf) t.replace("\n", "\r\n") else t
+        return if (crlf) t.replace("\n", "\r\n") else t
+    }
+
+    private fun writeDocument(uri: Uri, text: String, crlf: Boolean) {
+        val bytes = prepare(text, crlf).toByteArray(Charsets.UTF_8)
+        val stream = contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("No output stream")
+        stream.use { it.write(bytes) }
     }
 
     private fun trimTrailing(t: String): String {
@@ -153,17 +172,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun autoSaveAll() {
-        var any = false
-        for ((i, d) in docs.withIndex()) {
-            val u = d.uri ?: continue
-            if (!d.dirty) continue
-            val text = if (i == cur) editor.text.toString() else d.text
-            try {
-                contentResolver.openOutputStream(u, "wt")!!.use { it.write(prepare(text, d).toByteArray(Charsets.UTF_8)) }
-                d.dirty = false; any = true
-            } catch (_: Exception) {}
+        val pending = docs.mapIndexedNotNull { i, d ->
+            val uri = d.uri ?: return@mapIndexedNotNull null
+            if (!d.dirty) return@mapIndexedNotNull null
+            AutoSave(d, uri, if (i == cur) editor.text.toString() else d.text, d.crlf, d.rev)
         }
-        if (any) { refreshTabs(); updateTitle() }
+        if (pending.isEmpty()) return
+        io.execute {
+            val saved = pending.filter { entry ->
+                try {
+                    writeDocument(entry.uri, entry.text, entry.crlf)
+                    true
+                } catch (_: Exception) { false }
+            }
+            if (saved.isEmpty()) return@execute
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                var changed = false
+                for (entry in saved) {
+                    val d = entry.doc
+                    if (d in docs && d.uri == entry.uri && d.rev == entry.revision && d.dirty) {
+                        d.dirty = false
+                        changed = true
+                    }
+                }
+                if (changed) { refreshTabs(); updateTitle() }
+            }
+        }
     }
 
     private fun refreshLock() {
@@ -314,8 +349,9 @@ class MainActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) {
+                invalidateSearch()
                 findField.removeCallbacks(findRun)
-                if (editor.length() > 200_000) findField.postDelayed(findRun, 220) else find(true, true)
+                if (editor.length() > LARGE_SEARCH_DOCUMENT) findField.postDelayed(findRun, 220) else find(true, true)
             }
         })
         val rowA = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -361,6 +397,7 @@ class MainActivity : AppCompatActivity() {
                 if (loading || docs.isEmpty()) return
                 val d = docs[cur]
                 d.rev++
+                invalidateSearch()
                 if (!d.dirty) { d.dirty = true; refreshTabs(); updateTitle() }
                 scheduleStats()
             }
@@ -471,6 +508,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadDoc() {
+        invalidateSearch()
         val d = docs[cur]
         loading = true
         editor.lang = Langs.forName(d.name)
@@ -580,8 +618,7 @@ class MainActivity : AppCompatActivity() {
         val rev = d.rev
         io.execute {
             try {
-                val out = prepare(raw, d)
-                contentResolver.openOutputStream(d.uri!!, "wt")!!.use { it.write(out.toByteArray(Charsets.UTF_8)) }
+                writeDocument(d.uri!!, raw, d.crlf)
                 runOnUiThread { if (d.rev == rev) d.dirty = false; refreshTabs(); updateTitle(); toast("Saved") }
             } catch (e: Exception) {
                 runOnUiThread { toast("Couldn't save here — choose Save as…"); saveAsL.launch(d.name) }
@@ -639,8 +676,9 @@ class MainActivity : AppCompatActivity() {
             if (f === findField) findField.selectAll()
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(f, 0)
         } else {
+            findField.removeCallbacks(findRun)
             editor.setMatches(null); editor.setCurrent(-1, -1)
-            searchGen++
+            invalidateSearch()
             snap = null; snapDoc = null                     // free the String copy of the document
             editor.requestFocus()
         }
@@ -648,7 +686,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun query(): Query? {
         val q = findField.text.toString()
-        return if (q.isEmpty()) null else Query(q, optCase, optWord, optRegex)
+        if (q.isEmpty()) { cachedQuery = null; return null }
+        val previous = cachedQuery
+        if (previous != null && previous.text == q && previous.cs == optCase &&
+            previous.word == optWord && previous.regex == optRegex) return previous
+        return Query(q, optCase, optWord, optRegex).also { cachedQuery = it }
+    }
+
+    private fun invalidateSearch() {
+        findGen++
+        searchGen++
     }
 
     /** String copy of the document; reused until the next edit (search never touches the live Editable). */
@@ -678,13 +725,14 @@ class MainActivity : AppCompatActivity() {
         val ss = editor.selectionStart; val se = editor.selectionEnd
         val lim = 100_000
         searchEx.execute {
+            if (gen != searchGen) return@execute
             var total = 0; var before = 0; var atSel = false
             try {
-                q.forEach(t, 0) { s, e ->
+                q.forEach(t, 0, cancelled = { gen != searchGen }) { s, e ->
                     total++
                     if (s < ss) before++
                     if (s == ss && e == se) atSel = true
-                    total < lim && gen == searchGen
+                    total < lim
                 }
             } catch (_: Throwable) { return@execute }
             if (gen != searchGen) return@execute
@@ -699,18 +747,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun find(fwd: Boolean, incremental: Boolean = false) {
+        findField.removeCallbacks(findRun)
+        invalidateSearch()
+        val gen = findGen
         val q = query()
         editor.setMatches(q)
         if (q == null || q.error != null) {
             countV.text = if (q != null) "Invalid pattern" else ""
             editor.setCurrent(-1, -1)
-            searchGen++
             return
         }
         val t = snapshot()
         val ss = max(0, editor.selectionStart); val se = max(0, editor.selectionEnd)
-        var r = if (fwd) q.findNext(t, if (incremental) ss else se, if (incremental) -1 else se) else q.findPrev(t, ss)
-        if (r == null) r = if (fwd) q.findNext(t, 0) else q.findPrev(t, t.length + 1)   // wrap around
+        val cancelled = { gen != findGen }
+        val locate = {
+            if (fwd) q.findNext(t, if (incremental) ss else se, if (incremental) -1 else se, cancelled)
+                ?: q.findNext(t, 0, cancelled = cancelled)
+            else q.findPrev(t, ss, cancelled) ?: q.findPrev(t, t.length + 1, cancelled)
+        }
+        if (t.length > LARGE_SEARCH_DOCUMENT || q.regex) {
+            searchEx.execute {
+                if (cancelled()) return@execute
+                val result = try { locate() } catch (_: Exception) { return@execute }
+                runOnUiThread { if (!cancelled()) showFindResult(result, q, t) }
+            }
+        } else showFindResult(locate(), q, t)
+    }
+
+    private fun showFindResult(r: IntArray?, q: Query, t: String) {
         if (r == null) {
             editor.setCurrent(-1, -1); countV.text = "No results"; searchGen++
             return

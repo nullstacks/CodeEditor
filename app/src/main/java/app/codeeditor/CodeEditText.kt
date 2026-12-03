@@ -128,7 +128,13 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
     }
 
     /** Query whose matches are painted behind the text (null = none). */
-    fun setMatches(q: Query?) { mq = if (q != null && q.error == null) q else null; mcValid = false; invalidate() }
+    fun setMatches(q: Query?) {
+        val validQuery = q?.takeIf { it.error == null }
+        if (mq === validQuery) return
+        mq = validQuery
+        mcValid = false
+        invalidate()
+    }
 
     /** The "current" match, painted stronger even while the find field has focus. -1 clears it. */
     fun setCurrent(s: Int, e: Int) { curS = s; curE = e; invalidate() }
