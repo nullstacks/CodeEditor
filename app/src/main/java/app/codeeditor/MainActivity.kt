@@ -32,7 +32,8 @@ private const val TAB_TOP = 6         // dp above the tabs
 class MainActivity : Activity() {
 
     private class Doc(var uri: Uri?, var name: String, var text: String = "", var crlf: Boolean = false) {
-        var dirty = false; var rev = 0; var sel = 0; var scroll = 0; var seen = 0; var lines = 0; var longLine = false; var folds: List<IntArray> = emptyList()
+        val index = LineIndex()
+        var dirty = false; var rev = 0; var sel = 0; var scroll = 0; var seen = 0; var lines = 0; var needsWrap = false; var folds: List<IntArray> = emptyList()
     }
 
     private data class AutoSave(val doc: Doc, val uri: Uri, val text: String, val crlf: Boolean, val revision: Int)
@@ -121,19 +122,6 @@ class MainActivity : Activity() {
         if (findBar.visibility == View.VISIBLE) refreshMatchUi()   // keep "3 of 12" and the highlights in step with edits / tab switches
     }
 
-    private fun countLines(t: String): Int { var n = 1; var i = t.indexOf('\n'); while (i >= 0) { n++; i = t.indexOf('\n', i + 1) }; return n }
-    /** True if a line is still long once its data is folded. */
-    private fun hasLongLine(t: String, folds: List<IntArray>): Boolean {
-        var i = 0; var f = 0
-        while (t.length - i > 3_500) {
-            var e = t.indexOf('\n', i); if (e < 0) e = t.length
-            var hidden = 0
-            while (f < folds.size && folds[f][1] <= e) { hidden += folds[f][1] - folds[f][0]; f++ }
-            if (e - i - hidden > 3_500) return true
-            i = e + 1
-        }
-        return false
-    }
     private fun newlines(t: CharSequence, from: Int, to: Int): Int { var n = 0; for (i in from until to) if (t[i] == '\n') n++; return n }
 
     // ------------------------------------------------------------ lifecycle
@@ -562,7 +550,7 @@ class MainActivity : Activity() {
         loading = true
         editor.lang = Langs.forName(d.name)
         val full = d.text
-        lines = if (d.lines > 0) d.lines else countLines(full)
+        lines = if (d.lines > 0) d.lines else d.index.prepare(full)
         editor.totalLines = lines
         val cut = firstPart(full, max(d.sel, d.seen))
         editor.removeCallbacks(tailRun)
@@ -571,7 +559,7 @@ class MainActivity : Activity() {
         editor.loadingMore = false      // setText runs the input filters too, so the guard goes on after it
         applyWrap(d)
         tailFolds = d.folds
-        editor.setText(Fold.apply(full, d.folds, 0, cut), TextView.BufferType.EDITABLE)
+        editor.loadText(Fold.apply(full, d.folds, 0, cut), d.index)
         if (tail != null) { editor.loadingMore = true; editor.postDelayed(tailRun, 30) }
         loading = false
         d.text = ""
@@ -581,8 +569,8 @@ class MainActivity : Activity() {
         refreshTabs(); updateStatus(); scheduleStats()
     }
 
-    /** Minified files keep everything on one huge line, which Android can only draw quickly when it is wrapped. */
-    private fun applyWrap(d: Doc?) { editor.wrap = d?.longLine == true || S.bool(this, "wrap") }
+    /** Use a bounded layout width for minified files and large embedded data. */
+    private fun applyWrap(d: Doc?) { editor.wrap = d?.needsWrap == true || S.bool(this, "wrap") }
 
     /** Where to stop the part shown at once: past [need], with a few screens of lines, and always after a line break. */
     private fun firstPart(t: String, need: Int): Int {
@@ -713,7 +701,7 @@ class MainActivity : Activity() {
         val crlf = s.contains("\r\n")
         if (crlf) s = s.replace("\r\n", "\n")
         Langs.forName(name).let { it.pattern; it.words }        // compile the highlighting rules here, not on the UI thread
-        return Doc(uri, name, s, crlf).also { it.lines = countLines(s); it.folds = Fold.find(s); it.longLine = hasLongLine(s, it.folds) }
+        return Doc(uri, name, s, crlf).also { it.lines = it.index.prepare(s); it.folds = Fold.find(s); it.needsWrap = Fold.needsWrap(s, it.folds) }
     }
 
     private fun save() {

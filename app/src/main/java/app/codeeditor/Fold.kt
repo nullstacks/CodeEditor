@@ -17,9 +17,14 @@ class Fold(@JvmField val data: Boolean) : ReplacementSpan() {
     private var x0 = 0f; private var x1 = 0f; private var y0 = 0; private var y1 = 0
     fun hit(x: Float, y: Float) = x in x0..x1 && y >= y0 && y <= y1
 
+    private var labelLength = -1
+    private var cachedLabel = ""
     private fun label(n: Int): String {
+        if (n == labelLength) return cachedLabel
         val size = if (n < 1024) "$n characters" else "%,d KB".format(n / 1024)
-        return if (data) "$size of data hidden" else "Show more ($size left)"
+        labelLength = n
+        cachedLabel = if (data) "$size of data hidden" else "Show more ($size left)"
+        return cachedLabel
     }
 
     private fun Paint.small(): Paint { own.set(this); own.typeface = Typeface.SANS_SERIF; own.textSize = textSize * 0.85f; own.letterSpacing = 0f; return own }
@@ -49,6 +54,21 @@ class Fold(@JvmField val data: Boolean) : ReplacementSpan() {
         private const val DATA_RUN = 1_000      // no word or number in real code is this long
         private const val LINE_MAX = 6_000
         const val LINE_SHOWN = 4_000
+
+        // Android remeasures blocks with ReplacementSpans on every horizontal-mode draw,
+        // including offscreen blocks. Large folds need the same fallback as minified files.
+        internal fun needsWrap(t: String, folds: List<IntArray>): Boolean {
+            if (folds.sumOf { it[1] - it[0] } >= 64 * 1024) return true
+            var i = 0; var f = 0
+            while (t.length - i > 3_500) {
+                var e = t.indexOf('\n', i); if (e < 0) e = t.length
+                var hidden = 0
+                while (f < folds.size && folds[f][1] <= e) { hidden += folds[f][1] - folds[f][0]; f++ }
+                if (e - i - hidden > 3_500) return true
+                i = e + 1
+            }
+            return false
+        }
 
         private fun isData(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '+' || c == '/' || c == '=' || c == '_' || c == '-' || c == '%'
 

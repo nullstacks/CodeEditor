@@ -11,6 +11,25 @@ internal class LineIndex {
     private var recent = checkpoints[0]
     private val buffer = CharArray(BLOCK_SIZE)
 
+    /** Build checkpoints during the file reader's newline count, before the first draw. */
+    fun prepare(text: String): Int {
+        invalidateFrom(0)
+        var line = 1
+        var start = 0
+        var boundary = BLOCK_SIZE
+        while (true) {
+            val newline = text.indexOf('\n', start)
+            val end = if (newline < 0) text.length else newline
+            while (boundary <= end) {
+                checkpoints.add(Checkpoint(boundary, Position(line, start)))
+                boundary += BLOCK_SIZE
+            }
+            if (newline < 0) return line
+            start = newline + 1
+            line++
+        }
+    }
+
     fun invalidateFrom(offset: Int) {
         while (checkpoints.last().offset > offset) checkpoints.removeAt(checkpoints.lastIndex)
         if (recent.offset > offset) recent = checkpoints.last()

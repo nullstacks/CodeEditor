@@ -60,7 +60,14 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         if (n !in 0 until 10_000) return n.toString()
         return numCache[n] ?: n.toString().also { numCache[n] = it }
     }
-    private val lineIndex = LineIndex()
+    private var lineIndex = LineIndex()
+
+    internal fun loadText(part: CharSequence, index: LineIndex) {
+        // setText sends change notifications. Keep both tabs' prepared indexes intact.
+        lineIndex = LineIndex()
+        setText(part, BufferType.EDITABLE)
+        lineIndex = index
+    }
     /** Lines in the whole document. Sets the gutter width before the text is in, since a width change lays everything out again. */
     var totalLines = 1
         set(v) { field = v; if (ready) updateGutter() }
@@ -80,7 +87,7 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         ed.filters = emptyArray()
         try { ed.append(s) } finally { ed.filters = f; appending = false }
         if (!atEnd && a >= 0 && (selectionStart != a || selectionEnd != b)) setSelection(a, b)
-        if (!hlQueued) scheduleHl(0)
+        if (!hlQueued && he < lastVisible()) scheduleHl(0)
     }
 
     override fun onTextContextMenuItem(id: Int): Boolean { onNeedAll?.invoke(); return super.onTextContextMenuItem(id) }
@@ -201,7 +208,11 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
     }
 
     // ---------- highlighting ----------
-    private fun scheduleHl(delay: Long) { hlQueued = true; removeCallbacks(hlRun); postDelayed(hlRun, delay) }
+    private fun scheduleHl(delay: Long) {
+        if (hlQueued) removeCallbacks(hlRun)
+        hlQueued = true
+        if (delay == 0L) postOnAnimation(hlRun) else postDelayed(hlRun, delay)
+    }
     private fun rehighlight() { hs = -1; he = -1; if (ready) scheduleHl(0) }
     private fun clearSpans(ed: android.text.Editable) {
         for (sp in ed.getSpans(0, ed.length, TokenSpan::class.java)) ed.removeSpan(sp)
@@ -277,8 +288,9 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
     override fun onTextChanged(t: CharSequence?, start: Int, before: Int, count: Int) {
         super.onTextChanged(t, start, before, count)
         if (!ready) return
-        lineIndex.invalidateFrom(start)
+        // Tail slices are already in the prepared index. Real edits invalidate the suffix.
         if (appending) { mcValid = false; return }
+        lineIndex.invalidateFrom(start)
         mcValid = false; curS = -1; curE = -1
         hs = -1; he = -1
         scheduleHl(if (count + before > 200) 0 else 50)
@@ -291,8 +303,17 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
 
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
-        // Never push back a pass that is already queued, or a long fling would show plain text until it stops.
-        if (ready) { if (!hlQueued) scheduleHl(0); showThumb() }
+        if (!ready) return
+        if (t != oldt && he != Int.MAX_VALUE) {
+            // Avoid recoloring entire windows that fly past during a scrollbar jump.
+            if (dragging || kotlin.math.abs(t - oldt) > height / 2) scheduleHl(60)
+            else if (!hlQueued) {
+                val layout = layout
+                if (layout != null && (layout.getLineStart(layout.getLineForVertical(max(0, t - paddingTop))) < hs ||
+                            lastVisible() > he)) scheduleHl(0)
+            }
+        }
+        showThumb()
     }
 
     // ---------- fast scroller ----------
@@ -311,7 +332,7 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
 
     private fun showThumb() {
         if (maxScroll() <= 0) return
-        hideAnim?.cancel(); thumbAlpha = 1f
+        hideAnim?.cancel(); hideAnim = null; thumbAlpha = 1f
         removeCallbacks(hideRun)
         if (!dragging) postDelayed(hideRun, 1100)
         invalidate()
@@ -329,7 +350,6 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         val th = thumbH()
         val f = ((y - th / 2f) / max(1, height - th)).coerceIn(0f, 1f)
         scrollTo(scrollX, (f * maxScroll()).toInt())
-        showThumb()
     }
 
     private fun drawThumb(c: Canvas, sx: Float, sy: Float) {
