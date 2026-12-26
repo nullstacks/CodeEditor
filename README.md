@@ -32,6 +32,7 @@ Download the signed APK and open it on an Android 7.0 or newer device. To update
 ## Features
 
 - **Syntax highlighting** by file extension for Kotlin, Java, Python, JavaScript, TypeScript, Rust, JSON, Markdown, and more.
+- **One compact top bar** with your open files as tabs. A dot marks unsaved changes. Use **+** to create or open files, and long-press a tab to rename its file. On very small screens, the **+** actions are in the More menu.
 - **Tabbed editing** with line numbers, auto-indent, undo and redo, optional word wrap, and a symbol bar for common coding characters.
 - **Find and replace** with match case, whole-word matching, regular expressions, visible match highlights, and replace all in one undoable edit.
 - **File management** through Android’s document picker, including opening multiple files, saving copies, and renaming when the storage provider supports it.
@@ -65,6 +66,8 @@ For a signed release, set `CODEEDITOR_KEYSTORE` to the keystore path and `CODEED
 
 The app uses only Android's own components, with no added UI libraries, so there is very little to load at startup. The release APK is about 100 KB.
 
-A file opened from another app is read while the screen is being built. For a big file, the first few screens of text appear at once and the rest is added in the background. Saving, searching, or going to a line first waits for the whole file. Files with very long lines, such as minified code, are always wrapped because Android draws a single huge line slowly.
+A file opened from another app is read while the screen is being built. For a big file, the first few screens of text appear at once and the rest is added in the background. Saving, searching, or going to a line first waits for the whole file. Until it has loaded, edits that reach the end of the loaded text are held back so nothing is lost.
+
+Android lays out a line of 100,000 characters very slowly, so long stretches of embedded data, such as images and fonts inside a web page, show as a small label. The far end of an enormous line shows as **Show more**, and lines that are still long are wrapped. The hidden text stays in the file and is included when you save, search, or copy.
 
 Syntax and search highlighting are limited to the visible area and nearby lines. The editor caches line positions for scrolling and cursor jumps, and updates the total line count from edits. Plain-text search scans in linear time. Match counting, large-file and regex find navigation, and replace all run in the background on a text snapshot. Autosave writes files on the I/O thread. Files larger than 24 MB are rejected before loading into the editor.

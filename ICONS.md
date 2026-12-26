@@ -17,7 +17,7 @@ The icons inside Code Editor are drawn for this app. They live in the `Icons` ob
 | --- | --- | --- |
 | Top bar and find bar | 22dp | 44dp wide or more |
 | Menu | 22dp, tick 20dp | 48dp high |
-| Tabs | 14dp close, 20dp add | 40dp wide or more |
+| Tabs | 14dp close | 40dp wide or more |
 
 ## Shared parts
 

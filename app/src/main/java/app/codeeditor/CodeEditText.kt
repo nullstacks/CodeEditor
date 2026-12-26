@@ -121,10 +121,21 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         isVerticalScrollBarEnabled = false
         setLineSpacing(0f, 1.18f)
         hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
-        filters = arrayOf(InputFilter { src, s, e, dest, ds, _ ->
-            // Text typed at the end would land in the middle of the file once the rest arrives.
-            if (loadingMore && !rawEdit && e > s && ds == dest.length) ""
-            else if (!rawEdit && autoIndent && e - s == 1 && src[s] == '\n') {
+        // Autofill and content capture would send the whole document to other processes, and block the first frame doing it.
+        if (Build.VERSION.SDK_INT >= 26) importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
+        if (Build.VERSION.SDK_INT >= 30) importantForContentCapture = IMPORTANT_FOR_CONTENT_CAPTURE_NO
+        filters = arrayOf(InputFilter { src, s, e, dest, ds, de ->
+            // More of the file belongs after the current end, so nothing may be typed, replaced or deleted up to it yet.
+            if (loadingMore && !rawEdit && dest.isNotEmpty() && de == dest.length) dest.subSequence(ds, de)
+            else if (e - s > 1000) {
+                // Pasted, replaced or restored by undo: fold it on the way in, before it is laid out.
+                if (src is Spanned && src.getSpans(s, e, Fold::class.java).isNotEmpty()) null
+                else {
+                    val str = TextUtils.substring(src, s, e)
+                    val folds = Fold.find(str)
+                    if (folds.isEmpty()) null else Fold.apply(str, folds, 0, str.length)
+                }
+            } else if (!rawEdit && autoIndent && e - s == 1 && src[s] == '\n') {
                 var ls = ds
                 while (ls > 0 && dest[ls - 1] != '\n') ls--
                 var i = ls
@@ -146,6 +157,7 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         pal = p
         setTextColor(p.text)
         highlightColor = p.sel
+        Fold.back = p.surface2; Fold.quiet = p.sub; Fold.strong = p.accent
         if (Build.VERSION.SDK_INT >= 29) {
             textCursorDrawable = GradientDrawable().apply { setColor(p.accent); setSize(dp(2), -1) }
         }
@@ -208,19 +220,31 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         val e = min(ed.length, l.getLineEnd(min(n - 1, la + span)))
         val s = min(e, l.getLineStart(max(0, f - span - 30)))
         // Pathological window (e.g. a multi-MB minified line): leave it plain instead of freezing the UI.
-        if (e - s > 300_000) { clearSpans(ed); hs = s; he = e; invalidate(); return }
+        val folds = ed.getSpans(s, e, Fold::class.java).map { intArrayOf(ed.getSpanStart(it), ed.getSpanEnd(it)) }.sortedBy { it[0] }
+        if (e - s - folds.sumOf { it[1] - it[0] } > 300_000) { clearSpans(ed); hs = s; he = e; invalidate(); return }
         // Match on a small String copy of the window: String.charAt is far cheaper than going through the Editable.
-        val win = TextUtils.substring(ed, s, e)
+        // A fold becomes one character, and [real] turns a position in the copy back into one in the text.
+        val win = if (folds.isEmpty()) TextUtils.substring(ed, s, e) else StringBuilder().also { b ->
+            var at = s
+            for (f in folds) if (f[0] >= at && f[1] <= e) { b.append(TextUtils.substring(ed, at, f[0])).append('x'); at = f[1] }
+            b.append(TextUtils.substring(ed, at, e))
+        }.toString()
+        fun real(p: Int, end: Boolean): Int {
+            var r = s + p
+            for (f in folds) { if (r < f[0] || (end && r == f[0])) break; if (r > f[0]) r += f[1] - f[0] - 1 }
+            return r
+        }
         // Every span change makes TextView redraw, so touch only the tokens that differ from what is already there.
         val old = HashMap<Int, TokenSpan>()
         val spare = ArrayList<TokenSpan>()
         for (sp in ed.getSpans(0, ed.length, TokenSpan::class.java)) old.put(ed.getSpanStart(sp), sp)?.let { spare.add(it) }
         val fresh = ArrayList<IntArray>()
-        lg.scan(win) { a, b, kind ->
+        lg.scan(win) { a0, b0, kind ->
+            val a = real(a0, false); val b = real(b0, true)
             val col = when (kind) { 1 -> pal.cmt; 2 -> pal.str; 3 -> pal.num; 4 -> pal.kw; else -> pal.typ }
-            val sp = old[s + a]
-            if (sp != null && sp.color == col && ed.getSpanEnd(sp) == s + b) old.remove(s + a)
-            else fresh.add(intArrayOf(s + a, s + b, col))
+            val sp = old[a]
+            if (sp != null && sp.color == col && ed.getSpanEnd(sp) == b) old.remove(a)
+            else fresh.add(intArrayOf(a, b, col))
         }
         spare.addAll(old.values)
         for (t in fresh) {
@@ -345,7 +369,7 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         var we = min(n, l.getLineEnd(last))
         val hi = min(n, we + 2000)
         while (we < hi && t[we] != '\n') we++
-        if (we - ws > 200_000) return                       // pathological window (huge minified line): skip
+        if (we - ws > 800_000) return                       // pathological window (huge minified line): skip
         if (q != null && (!mcValid || ws != mcS || we != mcE)) {
             mcS = ws; mcE = we; mcN = 0
             try {
@@ -431,11 +455,49 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
                 return true
             }
         }
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { downX = e.x; downY = e.y }
+        if (e.actionMasked == MotionEvent.ACTION_UP) {
+            val shown = tapFold(e)
+            if (shown >= 0) { cancelTouch(e); requestFocus(); setSelection(shown); return true }
+        }
         if (pinchZoom) {
             sgd.onTouchEvent(e)
             if (sgd.isInProgress) return true
         }
         return super.onTouchEvent(e)
+    }
+
+    /** What is folded now, as (start, end, 1 for data). */
+    fun folds(): List<IntArray> {
+        val ed = text
+        return ed.getSpans(0, ed.length, Fold::class.java).map { intArrayOf(ed.getSpanStart(it), ed.getSpanEnd(it), if (it.data) 1 else 0) }
+    }
+
+    private var downX = 0f
+    private var downY = 0f
+
+    private fun cancelTouch(e: MotionEvent) {
+        val c = MotionEvent.obtain(e); c.action = MotionEvent.ACTION_CANCEL
+        super.onTouchEvent(c); c.recycle()
+    }
+
+    /** Shows the next part of a long line when its label is tapped. Returns where that part starts, or -1. */
+    private fun tapFold(e: MotionEvent): Int {
+        val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        if (e.eventTime - e.downTime > android.view.ViewConfiguration.getLongPressTimeout() || Math.abs(e.x - downX) > slop || Math.abs(e.y - downY) > slop) return -1
+        val l = layout ?: return -1
+        val x = e.x + scrollX - paddingLeft; val y = e.y + scrollY - paddingTop
+        val line = l.getLineForVertical(y.toInt())
+        val ed = text
+        val f = ed.getSpans(l.getLineStart(line), l.getLineEnd(line), Fold::class.java).firstOrNull { !it.data && it.hit(x, y) } ?: return -1
+        val s = ed.getSpanStart(f); val end = ed.getSpanEnd(f)
+        val next = Fold.find(TextUtils.substring(ed, s, end))
+        val more = next.lastOrNull()?.takeIf { it[2] == 0 }
+        // Fold the data in the new part first, so it is never laid out unfolded.
+        for (n in next) if (n[2] == 1) ed.setSpan(Fold(true), s + n[0], s + n[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (more != null) ed.setSpan(f, s + more[0], end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) else ed.removeSpan(f)
+        rehighlight()
+        return s
     }
 
     override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
