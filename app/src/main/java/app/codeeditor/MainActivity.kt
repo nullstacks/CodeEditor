@@ -1,5 +1,7 @@
 package app.codeeditor
 
+import android.app.Activity
+import android.app.AlertDialog
 import android.content.*
 import android.content.res.ColorStateList
 import android.graphics.*
@@ -14,24 +16,22 @@ import android.view.*
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
-import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.PopupMenu
-import androidx.core.view.WindowCompat
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 private const val LARGE_SEARCH_DOCUMENT = 200_000
+private const val OPEN = 1
+private const val SAVE_AS = 2
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
 
     private class Doc(var uri: Uri?, var name: String, var text: String = "", var crlf: Boolean = false) {
-        var dirty = false; var rev = 0; var sel = 0; var scroll = 0; var lines = 0
+        var dirty = false; var rev = 0; var sel = 0; var scroll = 0; var seen = 0; var lines = 0; var longLine = false
     }
 
     private data class AutoSave(val doc: Doc, val uri: Uri, val text: String, val crlf: Boolean, val revision: Int)
@@ -78,49 +78,83 @@ class MainActivity : AppCompatActivity() {
     private lateinit var st1: TextView
     private lateinit var st2: TextView
     private val themers = ArrayList<() -> Unit>()
+    private val tabLabels = ArrayList<TextView>()
+    private lateinit var symRow: LinearLayout
     private val io = Executors.newSingleThreadExecutor()
 
-    private val openL = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { l -> l.forEach { openUri(it) } }
-    private val saveAsL = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { u ->
-        if (u != null) {
+    /** The part of a big file that is not in the editor yet, from [tailAt] on. The first page is shown without waiting for it. */
+    private var tail: String? = null
+    private var tailAt = 0
+    private var tailStep = 0
+    private val tailRun = Runnable { addTail(false) }
+    private var appliedVersion = -1
+
+    private fun pickFiles() = launch(OPEN, Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true))
+    private fun pickTarget(name: String) =
+        launch(SAVE_AS, Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name))
+    private fun launch(code: Int, i: Intent) {
+        try { startActivityForResult(i, code) } catch (_: ActivityNotFoundException) { toast("No file picker found on this device") }
+    }
+
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        super.onActivityResult(code, result, data)
+        if (result != RESULT_OK || data == null) return
+        if (code == OPEN) {
+            val found = LinkedHashSet<Uri>()
+            data.data?.let { found.add(it) }
+            data.clipData?.let { c -> for (i in 0 until c.itemCount) c.getItemAt(i).uri?.let { found.add(it) } }
+            found.forEach { openUri(it) }
+        } else if (code == SAVE_AS) {
+            val u = data.data ?: return
             val d = docs[cur]
             d.uri = u; d.name = nameOf(u)
             editor.lang = Langs.forName(d.name)
             save()
         }
     }
+
     private val statsRun = Runnable {
         updateStatus()
         if (findBar.visibility == View.VISIBLE) refreshMatchUi()   // keep "3 of 12" and the highlights in step with edits / tab switches
     }
 
-    private fun countLines(t: CharSequence): Int { var n = 1; for (i in 0 until t.length) if (t[i] == '\n') n++; return n }
+    private fun countLines(t: String): Int { var n = 1; var i = t.indexOf('\n'); while (i >= 0) { n++; i = t.indexOf('\n', i + 1) }; return n }
+    private fun hasLongLine(t: String): Boolean {
+        var i = 0
+        while (t.length - i > 5_000) { val e = t.indexOf('\n', i); if (e < 0 || e - i > 5_000) return true; i = e + 1 }
+        return false
+    }
     private fun newlines(t: CharSequence, from: Int, to: Int): Int { var n = 0; for (i in from until to) if (t[i] == '\n') n++; return n }
 
     // ------------------------------------------------------------ lifecycle
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        // Read the file while the screen is being built, so a normal-sized one is there in the first frame.
+        val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data
+        val early = uri?.let { keepAccess(it); io.submit(java.util.concurrent.Callable { readDoc(it) }) }
         pal = S.palette(this)
         optCase = S.bool(this, "sCase"); optWord = S.bool(this, "sWord"); optRegex = S.bool(this, "sRegex")
         buildUi()
         setContentView(root)
+        editor.requestFocus()
         applySettings(pal)
-        docs.add(Doc(null, "untitled.txt"))
+        val first = early?.let { try { it.get(120, TimeUnit.MILLISECONDS) } catch (_: Exception) { null } }
+        docs.add(first ?: Doc(null, "untitled.txt"))
         loadDoc()
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (findBar.visibility == View.VISIBLE) toggleFind(false)
-                else if (docs.any { it.dirty }) confirm("Discard unsaved changes and exit?", "Exit") { finish() }
-                else finish()
-            }
-        })
-        handleIntent(intent)
+        if (early != null && first == null) io.execute { deliver(uri, early) }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (findBar.visibility == View.VISIBLE) toggleFind(false)
+        else if (docs.any { it.dirty }) confirm("Discard unsaved changes and exit?", "Exit") { finish() }
+        else finish()
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
     override fun onResume() {
         super.onResume()
-        if (started) applySettings()
+        if (started && appliedVersion != S.version) applySettings()
         started = true
     }
 
@@ -137,7 +171,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::findField.isInitialized) findField.removeCallbacks(findRun)
-        editor.removeCallbacks(statsRun)
+        editor.removeCallbacks(statsRun); editor.removeCallbacks(tailRun)
         invalidateSearch()
         searchEx.shutdownNow()
         super.onDestroy()
@@ -171,6 +205,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun autoSaveAll() {
+        if (docs[cur].dirty) addTail(true)
         val pending = docs.mapIndexedNotNull { i, d ->
             val uri = d.uri ?: return@mapIndexedNotNull null
             if (!d.dirty) return@mapIndexedNotNull null
@@ -195,7 +230,7 @@ class MainActivity : AppCompatActivity() {
                         changed = true
                     }
                 }
-                if (changed) { refreshTabs(); updateTitle() }
+                if (changed) { markTabs(); updateTitle() }
             }
         }
     }
@@ -203,6 +238,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshLock() {
         val fg = if (kbLocked) (if (pal.dark) pal.bg else Color.WHITE) else pal.text
         lockBtn.setImageDrawable(PathIcon(if (kbLocked) Icons.LOCK else Icons.KEYBOARD, dp(22), fg))
+        lockBtn.describe(if (kbLocked) "Unlock keyboard" else "Lock keyboard")
         lockBtn.background = if (kbLocked) rr(pal.accent, 12) else ripple(pal.accent, 22)
     }
 
@@ -218,9 +254,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun applySettings(palette: Palette = S.palette(this)) {
         pal = palette
+        appliedVersion = S.version
         applyTheme()
         editor.apply {
-            wrap = S.bool(context, "wrap")
+            applyWrap(docs.getOrNull(cur))
             showLineNumbers = S.bool(context, "lnums")
             highlightLine = S.bool(context, "curline")
             syntaxOn = S.bool(context, "syntax")
@@ -248,7 +285,7 @@ class MainActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_S -> { save(); return true }
                 KeyEvent.KEYCODE_F -> { toggleFind(true); return true }
                 KeyEvent.KEYCODE_H -> { toggleFind(true, true); return true }
-                KeyEvent.KEYCODE_O -> { openL.launch(arrayOf("*/*")); return true }
+                KeyEvent.KEYCODE_O -> { pickFiles(); return true }
             }
         }
         if (e.action == KeyEvent.ACTION_DOWN && e.keyCode == KeyEvent.KEYCODE_F3 && findBar.visibility == View.VISIBLE) {
@@ -266,24 +303,23 @@ class MainActivity : AppCompatActivity() {
     private fun lp(w: Int, h: Int, wt: Float = 0f) = LinearLayout.LayoutParams(w, h, wt)
     private fun themed(f: () -> Unit) { themers.add(f) }
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
-    private fun dlgTheme() = if (pal.dark) androidx.appcompat.R.style.Theme_AppCompat_Dialog_Alert
-        else androidx.appcompat.R.style.Theme_AppCompat_Light_Dialog_Alert
 
     private fun rr(color: Int, r: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
     private fun ripple(color: Int, r: Int, base: Drawable? = null): Drawable =
         RippleDrawable(ColorStateList.valueOf((color and 0xFFFFFF) or 0x33000000), base, rr(Color.WHITE, r))
 
-    private fun mkIcon(path: String, glyph: Int, color: Int, click: () -> Unit) =
+    private fun mkIcon(path: Glyph, label: String, glyph: Int, color: Int, click: () -> Unit) =
         ImageView(this).apply {
             val ic = PathIcon(path, dp(glyph), color)
             setImageDrawable(ic); tag = ic
             scaleType = ImageView.ScaleType.CENTER
             background = ripple(pal.accent, 22)
+            describe(label)
             setOnClickListener { click() }
         }
 
-    private fun barIcon(path: String, click: () -> Unit): ImageView {
-        val v = mkIcon(path, 22, pal.text, click)
+    private fun barIcon(path: Glyph, label: String, click: () -> Unit): ImageView {
+        val v = mkIcon(path, label, 22, pal.text, click)
         themed { (v.tag as PathIcon).tintColor = pal.text; v.background = ripple(pal.accent, 22); v.invalidate() }
         return v
     }
@@ -304,25 +340,25 @@ class MainActivity : AppCompatActivity() {
         badgeV = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_XY }
         top.addView(badgeV, lp(dp(34), dp(40)))
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
-        titleV = TextView(this).apply { textSize = 15f; maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
-        subV = TextView(this).apply { textSize = 11f; maxLines = 1 }
+        titleV = TextView(this).apply { textSize = 16f; maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+        subV = TextView(this).apply { textSize = 12f; maxLines = 1 }
         themed { titleV.setTextColor(pal.text); subV.setTextColor(pal.sub) }
         col.addView(titleV); col.addView(subV)
         top.addView(col, lp(0, WRAP, 1f))
-        top.addView(barIcon(Icons.SEARCH) { toggleFind() }, lp(dp(42), dp(42)))
-        top.addView(barIcon(Icons.OPEN) { openL.launch(arrayOf("*/*")) }, lp(dp(42), dp(42)))
-        top.addView(barIcon(Icons.SAVE) { save() }, lp(dp(42), dp(42)))
-        val more = barIcon(Icons.MORE) { }
+        top.addView(barIcon(Icons.SEARCH, "Find") { toggleFind() }, lp(dp(44), dp(48)))
+        top.addView(barIcon(Icons.OPEN, "Open files") { pickFiles() }, lp(dp(44), dp(48)))
+        top.addView(barIcon(Icons.SAVE, "Save") { save() }, lp(dp(44), dp(48)))
+        val more = barIcon(Icons.MORE, "More options") { }
         more.setOnClickListener { showMenu(more) }
-        top.addView(more, lp(dp(42), dp(42)))
+        top.addView(more, lp(dp(44), dp(48)))
         root.addView(top, lp(MATCH, dp(56)))
 
         // ---- tabs
         tabsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
-        tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
+        tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(8), 0) }
         tabsScroll.addView(tabsRow, FrameLayout.LayoutParams(WRAP, MATCH))
         themed { tabsScroll.setBackgroundColor(pal.surface) }
-        root.addView(tabsScroll, lp(MATCH, dp(42)))
+        root.addView(tabsScroll, lp(MATCH, dp(48)))
         root.addView(divider(), lp(MATCH, 1))
 
         findBar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(dp(10), dp(5), dp(4), dp(5)) }
@@ -330,7 +366,8 @@ class MainActivity : AppCompatActivity() {
 
         // ---- editor
         editor = CodeEditText(this)
-        editor.onCursor = { updateStatus() }
+        editor.onNeedAll = { addTail(true) }
+        editor.onCursor = { if (!loading) updateStatus() }
         editor.onZoom = { f ->
             fontSp = (fontSp * f).coerceIn(8f, 32f)
             val q = Math.round(fontSp * 2f) / 2f           // each size change re-lays-out the whole document
@@ -341,14 +378,14 @@ class MainActivity : AppCompatActivity() {
                 if (!loading && s != null) lines -= newlines(s, a, a + b)
             }
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
-                if (!loading && s != null) lines += newlines(s, a, a + c)
+                if (!loading && s != null) { lines += newlines(s, a, a + c); editor.totalLines = lines }
             }
             override fun afterTextChanged(s: android.text.Editable?) {
                 if (loading || docs.isEmpty()) return
                 val d = docs[cur]
                 d.rev++
                 invalidateSearch()
-                if (!d.dirty) { d.dirty = true; refreshTabs(); updateTitle() }
+                if (!d.dirty) { d.dirty = true; markTabs(); updateTitle() }
                 scheduleStats()
             }
         })
@@ -358,38 +395,50 @@ class MainActivity : AppCompatActivity() {
         symDiv = divider()
         root.addView(symDiv, lp(MATCH, 1))
         val sym = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
-        val symRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
+        symRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
         sym.addView(symRow, FrameLayout.LayoutParams(WRAP, MATCH))
         themed { sym.setBackgroundColor(pal.surface) }
-        symRow.addView(barIcon(Icons.UNDO) { editor.onTextContextMenuItem(android.R.id.undo) }, lp(dp(44), dp(44)))
-        symRow.addView(barIcon(Icons.REDO) { editor.onTextContextMenuItem(android.R.id.redo) }, lp(dp(44), dp(44)))
-        val keys = listOf("TAB", "{", "}", "(", ")", "[", "]", "<", ">", ";", ":", "\"", "'", "=", "+", "-", "*", "/", "\\", "|", "&", "!", "?", "#", "\$", "%", "_", "~", "`", ",", ".")
-        for (k in keys) {
-            val t = TextView(this).apply {
-                text = k; gravity = Gravity.CENTER; textSize = if (k == "TAB") 12f else 17f; typeface = Typeface.MONOSPACE
-                setOnClickListener { editor.insert(if (k == "TAB") editor.tabStr else k) }
-            }
-            themed { t.setTextColor(if (k == "TAB") pal.accent else pal.text); t.background = ripple(pal.accent, 10) }
-            symRow.addView(t, lp(if (k == "TAB") dp(50) else dp(38), dp(38)))
-        }
+        symRow.addView(barIcon(Icons.UNDO, "Undo") { editor.onTextContextMenuItem(android.R.id.undo) }, lp(dp(44), dp(44)))
+        symRow.addView(barIcon(Icons.REDO, "Redo") { editor.onTextContextMenuItem(android.R.id.redo) }, lp(dp(44), dp(44)))
+        // Offscreen for the first frame and cheap to add right after it, so the editor appears sooner.
+        symRow.post { addSymbolKeys() }
         val wrapBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         themed { wrapBar.setBackgroundColor(pal.surface) }
-        lockBtn = mkIcon(Icons.KEYBOARD, 22, pal.text) { setKbLock(!kbLocked) }
+        lockBtn = mkIcon(Icons.KEYBOARD, "Lock keyboard", 22, pal.text) { setKbLock(!kbLocked) }
         themed { refreshLock() }
-        wrapBar.addView(lockBtn, lp(dp(44), dp(38)).apply { leftMargin = dp(6); rightMargin = dp(2) })
+        wrapBar.addView(lockBtn, lp(dp(44), dp(44)).apply { leftMargin = dp(6); rightMargin = dp(2) })
         wrapBar.addView(divider(), lp(1, dp(22)))
         wrapBar.addView(sym, lp(0, MATCH, 1f))
         symBar = wrapBar
-        root.addView(wrapBar, lp(MATCH, dp(44)))
+        root.addView(wrapBar, lp(MATCH, dp(48)))
 
         // ---- status bar
-        val st = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(14), 0) }
-        st1 = TextView(this).apply { textSize = 11f }
-        st2 = TextView(this).apply { textSize = 11f }
-        themed { st.setBackgroundColor(pal.surface); st1.setTextColor(pal.sub); st2.setTextColor(pal.sub) }
-        st.addView(st1, lp(0, WRAP, 1f)); st.addView(st2)
+        val st = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(14), 0) }
+        st1 = TextView(this).apply {
+            textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(4), 0)
+            describe(null, "Go to line"); setOnClickListener { gotoLine() }
+        }
+        st2 = TextView(this).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.START; gravity = Gravity.END }
+        themed { st.setBackgroundColor(pal.surface); st1.setTextColor(pal.sub); st2.setTextColor(pal.sub); st1.background = ripple(pal.accent, 10) }
+        // Shared by weight: with WRAP every cursor move would lay out the whole screen again.
+        st.addView(st1, lp(0, MATCH, 1f)); st.addView(st2, lp(0, WRAP, 1.6f))
         statusBar = st
-        root.addView(st, lp(MATCH, dp(26)))
+        root.addView(st, lp(MATCH, dp(32)))
+    }
+
+    private fun addSymbolKeys() {
+        val firstThemer = themers.size
+        val keys = listOf("TAB", "{", "}", "(", ")", "[", "]", "<", ">", ";", ":", "\"", "'", "=", "+", "-", "*", "/", "\\", "|", "&", "!", "?", "#", "\$", "%", "_", "~", "`", ",", ".")
+        for (k in keys) {
+            val t = TextView(this).apply {
+                text = k; gravity = Gravity.CENTER; textSize = if (k == "TAB") 13f else 18f; typeface = Typeface.MONOSPACE
+                describe(symbolNames[k])
+                setOnClickListener { editor.insert(if (k == "TAB") editor.tabStr else k) }
+            }
+            themed { t.setTextColor(if (k == "TAB") pal.accent else pal.text); t.background = ripple(pal.accent, 10) }
+            symRow.addView(t, lp(if (k == "TAB") dp(52) else dp(42), dp(44)))
+        }
+        themers.subList(firstThemer, themers.size).forEach { it() }
     }
 
     private fun applyTheme() {
@@ -398,39 +447,50 @@ class MainActivity : AppCompatActivity() {
         window.statusBarColor = pal.surface
         window.navigationBarColor = pal.surface
         window.setBackgroundDrawable(ColorDrawable(pal.bg))
-        val c = WindowCompat.getInsetsController(window, root)
-        c.isAppearanceLightStatusBars = !pal.dark
-        c.isAppearanceLightNavigationBars = !pal.dark
+        systemBarIcons(dark = !pal.dark)
     }
 
     private fun refreshTabs() {
-        tabsRow.removeAllViews()
+        tabsRow.removeAllViews(); tabLabels.clear()
         var activeChip: View? = null
         docs.forEachIndexed { i, d ->
             val active = i == cur
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), 0, dp(2), 0)
-                background = ripple(pal.accent, 10, if (active) rr(pal.surface2, 10) else null)
+                setPadding(dp(12), 0, 0, 0)
+                background = ripple(pal.accent, 12, if (active) rr(pal.surface2, 12) else null)
+                isSelected = active
                 setOnClickListener { switchTo(i) }
                 setOnLongClickListener { renameDoc(i); true }
             }
             val t = TextView(this).apply {
-                text = (if (d.dirty) "● " else "") + d.name; textSize = 13f; maxLines = 1
+                textSize = 14f; maxLines = 1
                 ellipsize = TextUtils.TruncateAt.MIDDLE; maxWidth = dp(160)
                 setTextColor(if (active) pal.text else pal.sub)
+                if (active) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             }
+            tabLabels.add(t)
             val (bl, bc) = Badges.of(Langs.forName(d.name).name)
             chip.addView(ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_XY; setImageDrawable(FileBadge(bl, bc, false)) },
                 lp(dp(13), dp(16)).apply { rightMargin = dp(8) })
             chip.addView(t, lp(WRAP, WRAP))
-            chip.addView(mkIcon(Icons.CLOSE, 12, pal.sub) { closeTab(i) }, lp(dp(28), dp(28)))
+            chip.addView(mkIcon(Icons.CLOSE, "Close ${d.name}", 14, pal.sub) { closeTab(i) }, lp(dp(40), MATCH))
             if (active) activeChip = chip
-            tabsRow.addView(chip, lp(WRAP, dp(32)).apply { setMargins(dp(2), 0, dp(2), 0) })
+            tabsRow.addView(chip, lp(WRAP, dp(40)).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
-        tabsRow.addView(mkIcon(Icons.ADD, 18, pal.sub) { newFile() }, lp(dp(34), dp(34)))
+        markTabs()
+        tabsRow.addView(mkIcon(Icons.ADD, "New file", 20, pal.sub) { newFile() }, lp(dp(44), dp(44)))
         val ac = activeChip
         tabsScroll.post { if (ac != null) tabsScroll.smoothScrollTo(max(0, ac.left - dp(24)), 0) }
+    }
+
+    /** Updates the unsaved marks without rebuilding the tab views. */
+    private fun markTabs() {
+        if (tabLabels.size != docs.size) { refreshTabs(); return }
+        docs.forEachIndexed { i, d ->
+            tabLabels[i].text = (if (d.dirty) "● " else "") + d.name
+            tabLabels[i].contentDescription = d.name + if (d.dirty) ", unsaved" else ""
+        }
     }
 
     private fun updateTitle() {
@@ -447,14 +507,15 @@ class MainActivity : AppCompatActivity() {
         val (ln, col) = editor.lineCol(max(0, editor.selectionStart))
         val sel = kotlin.math.abs(editor.selectionEnd - editor.selectionStart)
         st1.text = "Ln $ln, Col $col" + if (sel > 0) "  ·  $sel selected" else ""
-        st2.text = "${editor.lang.name}  ·  UTF-8  ·  ${if (d.crlf) "CRLF" else "LF"}" + if (lines > 0) "  ·  %,d lines".format(lines) else ""
+        st2.text = "${editor.lang.name}  ·  UTF-8  ·  ${if (d.crlf) "CRLF" else "LF"}" + if (lines > 0) (if (lines == 1) "  ·  1 line" else "  ·  %,d lines".format(lines)) else ""
     }
 
     private fun scheduleStats() { editor.removeCallbacks(statsRun); editor.postDelayed(statsRun, 350) }
 
     // ------------------------------------------------------------ documents
     private fun saveState() {
-        docs.getOrNull(cur)?.let { it.text = editor.text.toString(); it.sel = editor.selectionStart; it.scroll = editor.scrollY; it.lines = lines }
+        addTail(true)
+        docs.getOrNull(cur)?.let { it.seen = editor.lastVisible(); it.text = editor.text.toString(); it.sel = editor.selectionStart; it.scroll = editor.scrollY; it.lines = lines }
     }
 
     private fun loadDoc() {
@@ -462,14 +523,54 @@ class MainActivity : AppCompatActivity() {
         val d = docs[cur]
         loading = true
         editor.lang = Langs.forName(d.name)
-        editor.setText(d.text, TextView.BufferType.EDITABLE)
+        val full = d.text
+        lines = if (d.lines > 0) d.lines else countLines(full)
+        editor.totalLines = lines
+        val cut = firstPart(full, max(d.sel, d.seen))
+        editor.removeCallbacks(tailRun)
+        tail = if (cut < full.length) full else null
+        tailAt = cut; tailStep = 16_000
+        editor.loadingMore = false      // setText runs the input filters too, so the guard goes on after it
+        applyWrap(d)
+        editor.setText(if (cut < full.length) full.substring(0, cut) else full, TextView.BufferType.EDITABLE)
+        if (tail != null) { editor.loadingMore = true; editor.postDelayed(tailRun, 30) }
         loading = false
-        lines = if (d.lines > 0) d.lines else countLines(d.text)
         d.text = ""
         editor.setSelection(d.sel.coerceIn(0, editor.length()))
         val sy = d.scroll
         editor.post { editor.scrollTo(editor.scrollX, sy) }
         refreshTabs(); updateTitle(); updateStatus(); scheduleStats()
+    }
+
+    /** Minified files keep everything on one huge line, which Android can only draw quickly when it is wrapped. */
+    private fun applyWrap(d: Doc?) { editor.wrap = d?.longLine == true || S.bool(this, "wrap") }
+
+    /** Where to stop the part shown at once: past [need], with a few screens of lines, and always after a line break. */
+    private fun firstPart(t: String, need: Int): Int {
+        if (t.length < 24_000) return t.length
+        var i = max(need, 0); var n = 0
+        while (n < 200 || i < need + 8_000) {
+            i = t.indexOf('\n', i) + 1
+            if (i == 0) return t.length
+            n++
+        }
+        return i
+    }
+
+    /** Adds more of a big file, a slice per frame so scrolling stays smooth, or [all] of it when something needs the whole text. */
+    private fun addTail(all: Boolean) {
+        val t = tail ?: return
+        editor.removeCallbacks(tailRun)
+        val nl = if (all || t.length - tailAt <= tailStep) -1 else t.indexOf('\n', tailAt + tailStep)
+        val end = if (nl < 0) t.length else nl + 1
+        val began = System.nanoTime()
+        loading = true
+        try { editor.appendLoaded(t.substring(tailAt, end)) } finally { loading = false }
+        // Aim for 10 ms a frame, whatever the speed of the phone.
+        val speed = 10_000_000f / max(1L, System.nanoTime() - began)
+        tailStep = (tailStep * speed.coerceIn(0.5f, 2f)).toInt().coerceIn(12_000, 1_000_000)
+        tailAt = end
+        if (end == t.length) { tail = null; editor.loadingMore = false; updateStatus() } else editor.postOnAnimation(tailRun)
     }
 
     private fun switchTo(i: Int) {
@@ -503,8 +604,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirm(msg: String, ok: String, run: () -> Unit) {
-        AlertDialog.Builder(this, dlgTheme()).setMessage(msg)
-            .setPositiveButton(ok) { _, _ -> run() }.setNegativeButton("Cancel", null).show()
+        AlertDialog.Builder(this, dialogTheme(pal)).setMessage(msg)
+            .setPositiveButton(ok) { _, _ -> run() }.setNegativeButton("Cancel", null).showStyled(pal)
     }
 
     private fun nameOf(u: Uri, fallback: String = u.lastPathSegment?.substringAfterLast('/') ?: "file.txt"): String {
@@ -538,40 +639,56 @@ class MainActivity : AppCompatActivity() {
         return out.toByteArray()
     }
 
-    private fun openUri(uri: Uri) {
+    private fun keepAccess(uri: Uri) {
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         } catch (_: Exception) {}
+    }
+
+    private fun openUri(uri: Uri) {
+        keepAccess(uri)
         val existing = docs.indexOfFirst { it.uri == uri }
         if (existing >= 0) { switchTo(existing); return }
-        val name = nameOf(uri)
-        io.execute {
-            try {
-                val bytes = contentResolver.openInputStream(uri)!!.use { readCapped(it, 24_000_000) }
-                val utf16 = bytes.size >= 2 && ((bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) || (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()))
-                if (!utf16) for (i in 0 until min(bytes.size, 8192)) if (bytes[i] == 0.toByte()) throw Exception("This looks like a binary file")
-                var s = decode(bytes)
-                val crlf = s.contains("\r\n")
-                if (crlf) s = s.replace("\r\n", "\n")
-                val nl = countLines(s)
-                runOnUiThread { addDoc(Doc(uri, name, s, crlf).also { it.lines = nl }, true) }
-            } catch (e: Exception) {
-                runOnUiThread { toast("Can't open $name: ${e.message}") }
-            }
+        val job = java.util.concurrent.FutureTask { readDoc(uri) }
+        io.execute { job.run(); deliver(uri, job) }
+    }
+
+    /** Runs on [io]. */
+    private fun deliver(uri: Uri, job: Future<Doc>) {
+        try {
+            val d = job.get()
+            runOnUiThread { if (!isDestroyed) addDoc(d, true) }
+        } catch (e: Exception) {
+            val why = (e.cause ?: e).message
+            val name = nameOf(uri)
+            runOnUiThread { toast("Can't open $name: $why") }
         }
+    }
+
+    private fun readDoc(uri: Uri): Doc {
+        val name = nameOf(uri)
+        val bytes = contentResolver.openInputStream(uri)!!.use { readCapped(it, 24_000_000) }
+        val utf16 = bytes.size >= 2 && ((bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) || (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()))
+        if (!utf16) for (i in 0 until min(bytes.size, 8192)) if (bytes[i] == 0.toByte()) throw Exception("This looks like a binary file")
+        var s = decode(bytes)
+        val crlf = s.contains("\r\n")
+        if (crlf) s = s.replace("\r\n", "\n")
+        Langs.forName(name).let { it.pattern; it.words }        // compile the highlighting rules here, not on the UI thread
+        return Doc(uri, name, s, crlf).also { it.lines = countLines(s); it.longLine = hasLongLine(s) }
     }
 
     private fun save() {
         val d = docs[cur]
-        if (d.uri == null) { saveAsL.launch(d.name); return }
+        if (d.uri == null) { pickTarget(d.name); return }
+        addTail(true)
         val raw = editor.text.toString()
         val rev = d.rev
         io.execute {
             try {
                 writeDocument(d.uri!!, raw, d.crlf)
-                runOnUiThread { if (d.rev == rev) d.dirty = false; refreshTabs(); updateTitle(); toast("Saved") }
+                runOnUiThread { if (d.rev == rev) d.dirty = false; markTabs(); updateTitle(); toast("Saved") }
             } catch (e: Exception) {
-                runOnUiThread { toast("Couldn't save here — choose Save as…"); saveAsL.launch(d.name) }
+                runOnUiThread { toast("Couldn't save here — choose Save as…"); pickTarget(d.name) }
             }
         }
     }
@@ -606,25 +723,25 @@ class MainActivity : AppCompatActivity() {
             }
         })
         val rowA = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        rowA.addView(findField, lp(0, dp(38), 1f))
-        rowA.addView(barIcon(Icons.UP) { find(false) }, lp(dp(40), dp(40)))
-        rowA.addView(barIcon(Icons.DOWN) { find(true) }, lp(dp(40), dp(40)))
-        rowA.addView(barIcon(Icons.CLOSE) { toggleFind(false) }, lp(dp(40), dp(40)))
+        rowA.addView(findField, lp(0, dp(44), 1f))
+        rowA.addView(barIcon(Icons.UP, "Previous match") { find(false) }, lp(dp(44), dp(44)))
+        rowA.addView(barIcon(Icons.DOWN, "Next match") { find(true) }, lp(dp(44), dp(44)))
+        rowA.addView(barIcon(Icons.CLOSE, "Close find") { toggleFind(false) }, lp(dp(44), dp(44)))
         findBar.addView(rowA, lp(MATCH, WRAP))
 
         val rowB = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), dp(6), 0) }
-        val chipLp = { lp(WRAP, dp(30)).apply { rightMargin = dp(6) } }
-        rowB.addView(toggleChip("Aa", { optCase }) { optCase = it; S.set(this, "sCase", it); find(true, true) }, chipLp())
-        rowB.addView(toggleChip("W", { optWord }) { optWord = it; S.set(this, "sWord", it); find(true, true) }, chipLp())
-        rowB.addView(toggleChip(".*", { optRegex }) { optRegex = it; S.set(this, "sRegex", it); find(true, true) }, chipLp())
-        rowB.addView(toggleChip("Replace", { replaceOn }) { setReplaceVisible(it) }, chipLp())
+        val chipLp = { lp(WRAP, dp(40)).apply { rightMargin = dp(6) } }
+        rowB.addView(toggleChip("Aa", "Match case", { optCase }) { optCase = it; S.set(this, "sCase", it); find(true, true) }, chipLp())
+        rowB.addView(toggleChip("W", "Whole word", { optWord }) { optWord = it; S.set(this, "sWord", it); find(true, true) }, chipLp())
+        rowB.addView(toggleChip(".*", "Regular expression", { optRegex }) { optRegex = it; S.set(this, "sRegex", it); find(true, true) }, chipLp())
+        rowB.addView(toggleChip("Replace", "Show replace", { replaceOn }) { setReplaceVisible(it) }, chipLp())
         rowB.addView(countV, lp(0, WRAP, 1f))
         findBar.addView(rowB, lp(MATCH, WRAP))
 
         replaceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; setPadding(0, dp(4), 0, 0) }
-        replaceRow.addView(replaceField, lp(0, dp(38), 1f))
-        replaceRow.addView(textBtn("Replace") { replaceOne() }, lp(WRAP, dp(38)).apply { leftMargin = dp(6) })
-        replaceRow.addView(textBtn("All") { replaceAll() }, lp(WRAP, dp(38)).apply { leftMargin = dp(2); rightMargin = dp(6) })
+        replaceRow.addView(replaceField, lp(0, dp(44), 1f))
+        replaceRow.addView(textBtn("Replace") { replaceOne() }, lp(WRAP, dp(44)).apply { leftMargin = dp(6) })
+        replaceRow.addView(textBtn("All") { replaceAll() }, lp(WRAP, dp(44)).apply { leftMargin = dp(2); rightMargin = dp(6) })
         findBar.addView(replaceRow, lp(MATCH, WRAP))
         themers.subList(firstThemer, themers.size).forEach { it() }
     }
@@ -640,15 +757,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Small on/off chip. [set] receives the new value and does whatever the toggle means. */
-    private fun toggleChip(label: String, get: () -> Boolean, set: (Boolean) -> Unit): TextView {
+    private fun toggleChip(label: String, name: String, get: () -> Boolean, set: (Boolean) -> Unit): TextView {
         val t = TextView(this).apply {
             text = label; gravity = Gravity.CENTER; textSize = 13f; typeface = Typeface.MONOSPACE
-            setPadding(dp(10), 0, dp(10), 0)
+            setPadding(dp(12), 0, dp(12), 0); minWidth = dp(44)
         }
         val paint = {
             val on = get()
+            t.describe("$name, ${if (on) "on" else "off"}", name)
             t.setTextColor(if (on) pal.accent else pal.sub)
-            t.background = if (on) rr((pal.accent and 0xFFFFFF) or 0x33000000, 8) else ripple(pal.accent, 8)
+            t.background = if (on) rr((pal.accent and 0xFFFFFF) or 0x33000000, 12) else ripple(pal.accent, 12)
         }
         themed(paint)
         chipPainters.add(paint)
@@ -703,6 +821,7 @@ class MainActivity : AppCompatActivity() {
 
     /** String copy of the document; reused until the next edit (search never touches the live Editable). */
     private fun snapshot(): String {
+        addTail(true)
         val d = docs[cur]
         val s = snap
         if (s != null && snapDoc === d && snapRev == d.rev) return s
@@ -833,7 +952,7 @@ class MainActivity : AppCompatActivity() {
         val d = docs.getOrNull(i) ?: return
         val et = EditText(this).apply { setText(d.name); isSingleLine = true; imeOptions = EditorInfo.IME_ACTION_DONE }
         val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(et) }
-        val dlg = AlertDialog.Builder(this, dlgTheme()).setTitle("Rename file").setView(box)
+        val dlg = AlertDialog.Builder(this, dialogTheme(pal)).setTitle("Rename file").setView(box)
             .setPositiveButton("Rename") { _, _ -> doRename(d, et.text.toString().trim()) }
             .setNegativeButton("Cancel", null).create()
         et.setOnEditorActionListener { _, actionId, event ->
@@ -851,7 +970,7 @@ class MainActivity : AppCompatActivity() {
             et.setSelection(0, if (dot > 0) dot else d.name.length)     // select the base name, keep the extension
             dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         }
-        dlg.show()
+        dlg.show(); dlg.style(pal)
     }
 
     private fun doRename(d: Doc, newName: String) {
@@ -905,9 +1024,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun gotoLine() {
+        addTail(true)
         val et = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; hint = "Line number" }
         val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(et) }
-        AlertDialog.Builder(this, dlgTheme()).setTitle("Go to line").setView(box)
+        AlertDialog.Builder(this, dialogTheme(pal)).setTitle("Go to line").setView(box)
             .setPositiveButton("Go") { _, _ ->
                 val n = et.text.toString().toIntOrNull()
                 if (n != null) {
@@ -915,37 +1035,33 @@ class MainActivity : AppCompatActivity() {
                     while (ln < n && off < t.length) { if (t[off] == '\n') ln++; off++ }
                     editor.requestFocus(); editor.setSelection(off); reveal(off)
                 }
-            }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Cancel", null).showStyled(pal)
+        et.requestFocus()
+        et.postDelayed({ (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(et, 0) }, 100)
     }
 
     // ------------------------------------------------------------ menu
     private fun font(f: Float) { fontSp = (fontSp * f).coerceIn(8f, 32f); editor.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp) }
 
-    private fun showMenu(anchor: View) {
-        val ctx = ContextThemeWrapper(this, if (pal.dark) androidx.appcompat.R.style.Theme_AppCompat else androidx.appcompat.R.style.Theme_AppCompat_Light)
-        val pm = PopupMenu(ctx, anchor, Gravity.END)
-        val m = pm.menu
-        m.add(0, 1, 0, "New file")
-        m.add(0, 2, 1, "Save as…")
-        m.add(0, 6, 2, "Rename file…")
-        m.add(0, 7, 3, "Find & replace…")
-        m.add(0, 3, 4, "Go to line…")
-        m.add(0, 4, 5, "Word wrap").apply { isCheckable = true; isChecked = editor.wrap }
-        m.add(0, 5, 6, "Settings")
-        m.add(0, 8, 7, "Close tab")
-        pm.setOnMenuItemClickListener {
-            when (it.itemId) {
-                1 -> newFile()
-                2 -> saveAsL.launch(docs[cur].name)
-                6 -> renameDoc(cur)
-                7 -> toggleFind(true, true)
-                3 -> gotoLine()
-                4 -> { editor.wrap = !editor.wrap; S.set(this, "wrap", editor.wrap) }
-                5 -> startActivity(Intent(this, SettingsActivity::class.java))
-                8 -> closeTab(cur)
-            }
-            true
-        }
-        pm.show()
-    }
+    private fun showMenu(anchor: View) = showActionMenu(anchor, pal, listOf(
+        MenuAction(Icons.NEW_FILE, "New file") { newFile() },
+        MenuAction(Icons.SAVE_AS, "Save as…") { pickTarget(docs[cur].name) },
+        MenuAction(Icons.RENAME, "Rename file…") { renameDoc(cur) },
+        null,
+        MenuAction(Icons.REPLACE, "Find & replace…") { toggleFind(true, true) },
+        MenuAction(Icons.GOTO, "Go to line…") { gotoLine() },
+        MenuAction(Icons.WRAP, "Word wrap", editor.wrap) { editor.wrap = !editor.wrap; S.set(this, "wrap", editor.wrap) },
+        null,
+        MenuAction(Icons.SETTINGS, "Settings") { startActivity(Intent(this, SettingsActivity::class.java)) },
+        MenuAction(Icons.CLOSE, "Close tab") { closeTab(cur) },
+    ))
 }
+
+private val symbolNames = mapOf(
+    "TAB" to "Tab", "{" to "Open brace", "}" to "Close brace", "(" to "Open parenthesis", ")" to "Close parenthesis",
+    "[" to "Open bracket", "]" to "Close bracket", "<" to "Less than", ">" to "Greater than", ";" to "Semicolon", ":" to "Colon",
+    "\"" to "Double quote", "'" to "Single quote", "=" to "Equals", "+" to "Plus", "-" to "Minus", "*" to "Asterisk",
+    "/" to "Slash", "\\" to "Backslash", "|" to "Vertical bar", "&" to "Ampersand", "!" to "Exclamation mark",
+    "?" to "Question mark", "#" to "Hash", "$" to "Dollar", "%" to "Percent", "_" to "Underscore", "~" to "Tilde",
+    "`" to "Backtick", "," to "Comma", "." to "Period",
+)

@@ -25,7 +25,13 @@ object S {
         is Boolean -> bool(c, k); is Int -> int(c, k); is Float -> float(c, k); else -> str(c, k)
     }
 
+    /** Changes whenever a setting does, so a screen can tell if it has to apply them again. */
+    var version = 0
+        private set
+
     fun set(c: Context, k: String, v: Any) {
+        if (any(c, k) == v) return
+        version++
         sp(c).edit().also { e ->
             when (v) {
                 is Boolean -> e.putBoolean(k, v)
@@ -37,7 +43,7 @@ object S {
         }.apply()
     }
 
-    fun reset(c: Context) { sp(c).edit().clear().apply() }
+    fun reset(c: Context) { version++; sp(c).edit().clear().apply() }
 
     fun fontFor(kind: String): Typeface = when (kind) {
         "serifmono" -> Typeface.create("serif-monospace", Typeface.NORMAL)

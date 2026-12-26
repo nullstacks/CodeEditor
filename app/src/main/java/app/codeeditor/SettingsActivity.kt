@@ -1,5 +1,7 @@
 package app.codeeditor
 
+import android.app.Activity
+import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -14,15 +16,16 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.SwitchCompat
-import androidx.core.view.WindowCompat
 
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
-class SettingsActivity : AppCompatActivity() {
+private val accentNames = mapOf(
+    0xFF7AA2F7 to "blue", 0xFFBB9AF7 to "purple", 0xFFFF79C6 to "pink", 0xFFFF6B6B to "red", 0xFFFF9E64 to "orange",
+    0xFFF2C94C to "yellow", 0xFF9ECE6A to "green", 0xFF2AC3DE to "cyan", 0xFF3B5BDB to "dark blue"
+).mapKeys { it.key.toInt() }
+
+class SettingsActivity : Activity() {
     private lateinit var pal: Palette
     private lateinit var preview: TextView
     private var scroll: ScrollView? = null
@@ -44,8 +47,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun divider() = View(this).apply { setBackgroundColor(pal.divider) }
 
-    private fun header(t: String) = tv(t.uppercase(), 11f, pal.accent, true).apply {
-        letterSpacing = 0.1f; setPadding(dp(6), dp(22), 0, dp(8))
+    private fun header(t: String) = tv(t, 15f, pal.accent, true).apply {
+        setPadding(dp(16), dp(24), dp(16), dp(8))
+        if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
 
     private fun card(vararg rows: View): View {
@@ -62,13 +66,14 @@ class SettingsActivity : AppCompatActivity() {
     // ------------------------------------------------------------ rows
     private fun switchRow(title: String, sub: String?, key: String): View {
         val ctx = this
-        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(12), dp(12), dp(12)) }
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(12), dp(12), dp(12)); minimumHeight = dp(56)
+            background = ripple(16) }
         val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(tv(title, 15f, pal.text))
-        if (sub != null) col.addView(tv(sub, 12f, pal.sub))
+        col.addView(tv(title, 16f, pal.text))
+        if (sub != null) col.addView(tv(sub, 13f, pal.sub))
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        val sw = SwitchCompat(ctx).apply {
-            isChecked = S.bool(ctx, key)
+        val sw = Switch(ctx).apply {
+            isChecked = S.bool(ctx, key); contentDescription = title
             thumbTintList = ColorStateList(states, intArrayOf(pal.accent, pal.sub))
             trackTintList = ColorStateList(states, intArrayOf((pal.accent and 0xFFFFFF) or 0x55000000, pal.divider))
             setOnCheckedChangeListener { _, v -> S.set(ctx, key, v); changed(key) }
@@ -83,11 +88,11 @@ class SettingsActivity : AppCompatActivity() {
         val cur = S.float(ctx, key)
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(6)) }
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        val label = tv(fmt(cur), 13f, pal.accent, true)
-        head.addView(tv(title, 15f, pal.text), lp(0, WRAP, 1f)); head.addView(label)
+        val label = tv(fmt(cur), 14f, pal.accent, true)
+        head.addView(tv(title, 16f, pal.text), lp(0, WRAP, 1f)); head.addView(label)
         val sb = SeekBar(ctx).apply {
             max = Math.round((hi - lo) / step)
-            progress = Math.round((cur - lo) / step)
+            progress = Math.round((cur - lo) / step); contentDescription = title
             progressTintList = ColorStateList.valueOf(pal.accent)
             thumbTintList = ColorStateList.valueOf(pal.accent)
             progressBackgroundTintList = ColorStateList.valueOf(pal.divider)
@@ -107,23 +112,23 @@ class SettingsActivity : AppCompatActivity() {
     private fun chips(title: String, key: String, opts: List<Pair<String, Any>>): View {
         val ctx = this
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(12)) }
-        box.addView(tv(title, 15f, pal.text))
+        box.addView(tv(title, 16f, pal.text))
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
         val hs = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(row) }
         val views = ArrayList<TextView>()
         fun paint() {
             views.forEachIndexed { i, v ->
                 val sel = S.any(ctx, key) == opts[i].second
-                v.background = rr(if (sel) pal.accent else pal.surface2, 20)
+                v.background = rr(if (sel) pal.accent else pal.surface2, 22); v.isSelected = sel
                 v.setTextColor(if (sel) onAccent() else pal.text)
             }
         }
         opts.forEachIndexed { i, (label, value) ->
-            val v = tv(label, 13f, pal.text).apply {
+            val v = tv(label, 14f, pal.text).apply {
                 gravity = Gravity.CENTER; setPadding(dp(16), 0, dp(16), 0)
                 setOnClickListener { S.set(ctx, key, value); paint(); changed(key) }
             }
-            views.add(v); row.addView(v, lp(WRAP, dp(36)).apply { rightMargin = dp(8) })
+            views.add(v); row.addView(v, lp(WRAP, dp(44)).apply { rightMargin = dp(8) })
         }
         paint(); box.addView(hs)
         return box
@@ -132,7 +137,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun themeRow(): View {
         val ctx = this
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(8), dp(14)) }
-        box.addView(tv("Theme", 15f, pal.text))
+        box.addView(tv("Theme", 16f, pal.text))
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
         val hs = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(row) }
         val cur = S.str(ctx, "theme")
@@ -142,13 +147,14 @@ class SettingsActivity : AppCompatActivity() {
             val card = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = GradientDrawable().apply { setColor(p.bg); cornerRadius = dp(14).toFloat(); setStroke(dp(2), if (sel) pal.accent else pal.divider) }
+                contentDescription = "$n theme"; isSelected = sel
                 setOnClickListener { S.set(ctx, "theme", n); render() }
             }
             card.addView(TextView(ctx).apply { text = "Aa"; textSize = 17f; setTextColor(p.text); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
             for ((w, col) in listOf(44 to p.kw, 30 to p.str, 52 to p.num)) {
                 card.addView(View(ctx).apply { background = rr(col, 3) }, lp(dp(w), dp(5)).apply { topMargin = dp(6) })
             }
-            card.addView(TextView(ctx).apply { text = n; textSize = 11f; setTextColor(p.sub); setPadding(0, dp(8), 0, 0); maxLines = 1 })
+            card.addView(TextView(ctx).apply { text = n; textSize = 12f; setTextColor(p.sub); setPadding(0, dp(8), 0, 0); maxLines = 1 })
             row.addView(card, lp(dp(112), WRAP).apply { rightMargin = dp(10) })
         }
         box.addView(hs)
@@ -158,7 +164,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun accentRow(): View {
         val ctx = this
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(8), dp(14)) }
-        box.addView(tv("Accent colour", 15f, pal.text))
+        box.addView(tv("Accent colour", 16f, pal.text))
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
         val hs = HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(row) }
         val cur = S.int(ctx, "accent")
@@ -168,15 +174,17 @@ class SettingsActivity : AppCompatActivity() {
         for ((value, color) in opts) {
             val v = TextView(ctx).apply {
                 gravity = Gravity.CENTER; textSize = 13f; text = if (value == 0) "A" else ""
-                setTextColor(if (androidx.core.graphics.ColorUtils.calculateLuminance(color) > 0.5) Color.BLACK else Color.WHITE)
+                setTextColor(if (Color.luminance(color) > 0.5) Color.BLACK else Color.WHITE)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL; setColor(color)
                     if (cur == value) setStroke(dp(3), pal.text)
                 }
+                isSelected = cur == value
+                contentDescription = if (value == 0) "Theme accent" else "Accent ${accentNames[value]}"
                 setOnClickListener { S.set(ctx, "accent", value); render() }
             }
-            row.addView(v, lp(dp(38), dp(38)).apply { rightMargin = dp(12) })
+            row.addView(v, lp(dp(44), dp(44)).apply { rightMargin = dp(12) })
         }
         box.addView(hs)
         return box
@@ -206,9 +214,7 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(build())
         window.statusBarColor = pal.surface
         window.navigationBarColor = pal.bg
-        val ic = WindowCompat.getInsetsController(window, window.decorView)
-        ic.isAppearanceLightStatusBars = !pal.dark
-        ic.isAppearanceLightNavigationBars = !pal.dark
+        systemBarIcons(dark = !pal.dark)
         scroll?.post { scroll?.scrollTo(0, sy) }
     }
 
@@ -219,9 +225,9 @@ class SettingsActivity : AppCompatActivity() {
         val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(16), 0); setBackgroundColor(pal.surface) }
         val back = ImageView(ctx).apply {
             setImageDrawable(PathIcon(Icons.BACK, dp(24), pal.text)); scaleType = ImageView.ScaleType.CENTER
-            background = ripple(22); setOnClickListener { finish() }
+            background = ripple(22); describe("Back"); setOnClickListener { finish() }
         }
-        top.addView(back, lp(dp(46), dp(46)))
+        top.addView(back, lp(dp(48), dp(48)))
         top.addView(tv("Settings", 19f, pal.text, true), lp(0, WRAP, 1f).apply { leftMargin = dp(6) })
         root.addView(top, lp(MATCH, dp(56)))
 
@@ -275,13 +281,13 @@ class SettingsActivity : AppCompatActivity() {
             switchRow("Newline at end of file", "Add a final line break when saving", "finalnl")
         ))
 
-        val reset = tv("Reset all settings", 15f, 0xFFFF6B6B.toInt(), true).apply {
+        val reset = tv("Reset all settings", 16f, if (pal.dark) 0xFFFF6B6B.toInt() else 0xFFC0272D.toInt(), true).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(16)); background = rr(pal.surface, 16)
             setOnClickListener {
-                AlertDialog.Builder(ctx, if (pal.dark) androidx.appcompat.R.style.Theme_AppCompat_Dialog_Alert else androidx.appcompat.R.style.Theme_AppCompat_Light_Dialog_Alert)
+                AlertDialog.Builder(ctx, dialogTheme(pal))
                     .setMessage("Restore every setting to its default?")
                     .setPositiveButton("Reset") { _, _ -> S.reset(ctx); render() }
-                    .setNegativeButton("Cancel", null).show()
+                    .setNegativeButton("Cancel", null).showStyled(pal)
             }
         }
         col.addView(reset, lp(MATCH, WRAP).apply { topMargin = dp(24) })

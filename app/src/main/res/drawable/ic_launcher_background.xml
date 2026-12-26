@@ -10,8 +10,8 @@
                 android:type="linear"
                 android:startX="0" android:startY="0"
                 android:endX="0" android:endY="192">
-                <item android:offset="0" android:color="#2E204C" />
-                <item android:offset="1" android:color="#150F29" />
+                <item android:offset="0" android:color="#4C7DF0" />
+                <item android:offset="1" android:color="#2348B8" />
             </gradient>
         </aapt:attr>
     </path>

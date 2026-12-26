@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="branding/play-store-icon-512.png" width="96" alt="Cloud with code brackets on a purple background">
+  <img src="branding/play-store-icon-512.png" width="96" alt="White cloud with code brackets cut out, on a blue background">
 </p>
 
 <h1 align="center">Code Editor</h1>
@@ -63,6 +63,8 @@ For a signed release, set `CODEEDITOR_KEYSTORE` to the keystore path and `CODEED
 
 ## Performance
 
-At startup, the editor builds the first tab once. It creates Find and Replace controls when first opened and loads the syntax-language registry on demand.
+The app uses only Android's own components, with no added UI libraries, so there is very little to load at startup. The release APK is about 100 KB.
+
+A file opened from another app is read while the screen is being built. For a big file, the first few screens of text appear at once and the rest is added in the background. Saving, searching, or going to a line first waits for the whole file. Files with very long lines, such as minified code, are always wrapped because Android draws a single huge line slowly.
 
 Syntax and search highlighting are limited to the visible area and nearby lines. The editor caches line positions for scrolling and cursor jumps, and updates the total line count from edits. Plain-text search scans in linear time. Match counting, large-file and regex find navigation, and replace all run in the background on a text snapshot. Autosave writes files on the I/O thread. Files larger than 24 MB are rejected before loading into the editor.

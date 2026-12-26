@@ -2,8 +2,6 @@ package app.codeeditor
 
 import android.graphics.*
 import android.graphics.drawable.Drawable
-import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.PathParser
 
 data class Palette(
     val name: String, val dark: Boolean, val bg: Int, val surface: Int, val surface2: Int, val text: Int, val sub: Int,
@@ -13,14 +11,14 @@ data class Palette(
     companion object {
         private fun h(v: Long) = v.toInt()
         val MIDNIGHT = Palette("Midnight", true, h(0xFF0F1117), h(0xFF151823), h(0xFF222838), h(0xFFD5DAE8), h(0xFF7C869C),
-            h(0xFF7AA2F7), h(0xFF454D63), h(0xFF171B28), h(0xFF232838), h(0x407AA2F7),
-            h(0xFFBB9AF7), h(0xFF9ECE6A), h(0xFFFF9E64), h(0xFF5C6685), h(0xFF7DCFFF))
-        val PAPER = Palette("Paper", false, h(0xFFFBFAF7), h(0xFFF2F0EB), h(0xFFE2DFD6), h(0xFF2B2D3A), h(0xFF80869A),
-            h(0xFF3B5BDB), h(0xFFB8BBC8), h(0xFFF3F1EA), h(0xFFE4E1D9), h(0x403B5BDB),
-            h(0xFF8250DF), h(0xFF2E7D32), h(0xFFC2570C), h(0xFF9AA0B4), h(0xFF0B7285))
-        val AMOLED = Palette("AMOLED", true, h(0xFF000000), h(0xFF0A0A0A), h(0xFF1C1C1E), h(0xFFE6E6E6), h(0xFF7A7A80),
-            h(0xFF7AA2F7), h(0xFF3A3A40), h(0xFF111114), h(0xFF1C1C1E), h(0x407AA2F7),
-            h(0xFFBB9AF7), h(0xFF9ECE6A), h(0xFFFF9E64), h(0xFF5C6370), h(0xFF7DCFFF))
+            h(0xFF7AA2F7), h(0xFF656E88), h(0xFF171B28), h(0xFF232838), h(0x407AA2F7),
+            h(0xFFBB9AF7), h(0xFF9ECE6A), h(0xFFFF9E64), h(0xFF7680A0), h(0xFF7DCFFF))
+        val PAPER = Palette("Paper", false, h(0xFFFBFAF7), h(0xFFF2F0EB), h(0xFFE2DFD6), h(0xFF2B2D3A), h(0xFF62687C),
+            h(0xFF3B5BDB), h(0xFF858A9C), h(0xFFF3F1EA), h(0xFFE4E1D9), h(0x403B5BDB),
+            h(0xFF8250DF), h(0xFF2E7D32), h(0xFFB04A08), h(0xFF6B7188), h(0xFF0B7285))
+        val AMOLED = Palette("AMOLED", true, h(0xFF000000), h(0xFF0A0A0A), h(0xFF1C1C1E), h(0xFFE6E6E6), h(0xFF8E8E96),
+            h(0xFF7AA2F7), h(0xFF66666E), h(0xFF111114), h(0xFF1C1C1E), h(0x407AA2F7),
+            h(0xFFBB9AF7), h(0xFF9ECE6A), h(0xFFFF9E64), h(0xFF7D8494), h(0xFF7DCFFF))
         val DRACULA = Palette("Dracula", true, h(0xFF282A36), h(0xFF21222C), h(0xFF343746), h(0xFFF8F8F2), h(0xFF9AA0C0),
             h(0xFFBD93F9), h(0xFF5A6080), h(0xFF2F3140), h(0xFF343746), h(0x40BD93F9),
             h(0xFFFF79C6), h(0xFFF1FA8C), h(0xFFFFB86C), h(0xFF6272A4), h(0xFF8BE9FD))
@@ -40,39 +38,118 @@ data class Palette(
     }
 }
 
-object Icons {
-    const val MORE = "M12,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM12,10c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zM12,16c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z"
-    const val OPEN = "M20,6h-8l-2,-2H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2zM20,18H4V8h16v10z"
-    const val SAVE = "M17,3H5c-1.11,0 -2,0.9 -2,2v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V7l-4,-4zM12,19c-1.66,0 -3,-1.34 -3,-3s1.34,-3 3,-3 3,1.34 3,3 -1.34,3 -3,3zM15,9H5V5h10v4z"
-    const val UNDO = "M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L2,7v9h9l-3.62,-3.62c1.39,-1.16 3.16,-1.88 5.12,-1.88 3.54,0 6.55,2.31 7.6,5.5l2.37,-0.78C21.08,11.03 17.15,8 12.5,8z"
-    const val REDO = "M18.4,10.6C16.55,8.99 14.15,8 11.5,8c-4.65,0 -8.58,3.03 -9.96,7.22L3.9,16c1.05,-3.19 4.05,-5.5 7.6,-5.5 1.95,0 3.73,0.72 5.12,1.88L13,16h9V7l-3.6,3.6z"
-    const val SEARCH = "M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z"
-    const val BACK = "M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z"
-    const val KEYBOARD = "M20,5H4c-1.1,0 -1.99,0.9 -1.99,2L2,17c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V7c0,-1.1 -0.9,-2 -2,-2zM11,8h2v2h-2V8zM11,11h2v2h-2v-2zM8,8h2v2H8V8zM8,11h2v2H8v-2zM7,13H5v-2h2v2zM7,10H5V8h2v2zM16,17H8v-2h8v2zM16,13h-2v-2h2v2zM16,10h-2V8h2v2zM19,13h-2v-2h2v2zM19,10h-2V8h2v2z"
-    const val LOCK = "M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10c0,-1.1 -0.9,-2 -2,-2zM12,17c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2zM15.1,8H8.9V6c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2z"
-    const val ADD = "M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
-    const val CLOSE = "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z"
-    const val UP = "M4,12l1.41,1.41L11,7.83V20h2V7.83l5.58,5.59L20,12l-8,-8 -8,8z"
-    const val DOWN = "M20,12l-1.41,-1.41L13,16.17V4h-2v12.17l-5.58,-5.59L4,12l8,8 8,-8z"
+internal fun blend(a: Int, b: Int, t: Float): Int {
+    fun mix(x: Int, y: Int) = (x + (y - x) * t).toInt()
+    return Color.rgb(mix(Color.red(a), Color.red(b)), mix(Color.green(a), Color.green(b)), mix(Color.blue(a), Color.blue(b)))
 }
 
-class PathIcon(d: String, private val size: Int, var tintColor: Int = Color.WHITE) : Drawable() {
-    private val path: Path = PathParser.createPathFromPathData(d)!!
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    override fun draw(c: Canvas) {
-        val b = bounds
-        val s = b.width() / 24f
-        val n = c.save()
-        c.translate(b.left.toFloat(), b.top.toFloat()); c.scale(s, s)
-        paint.color = tintColor
-        c.drawPath(path, paint)
-        c.restoreToCount(n)
+/** Reads the small part of SVG path syntax the icons use: absolute M, L, H, V, Z and circular A. */
+internal fun parsePath(d: String): Path {
+    val p = Path()
+    var i = 0; var x = 0f; var y = 0f; var sx = 0f; var sy = 0f
+    fun num(): Float {
+        while (d[i] == ' ' || d[i] == ',') i++
+        val s = i
+        if (d[i] == '-') i++
+        while (i < d.length && (d[i].isDigit() || d[i] == '.')) i++
+        return d.substring(s, i).toFloat()
     }
-    override fun getIntrinsicWidth() = size
-    override fun getIntrinsicHeight() = size
+    while (i < d.length) {
+        when (d[i++]) {
+            'M' -> { x = num(); y = num(); sx = x; sy = y; p.moveTo(x, y) }
+            'L' -> { x = num(); y = num(); p.lineTo(x, y) }
+            'H' -> { x = num(); p.lineTo(x, y) }
+            'V' -> { y = num(); p.lineTo(x, y) }
+            'Z' -> { p.close(); x = sx; y = sy }
+            'A' -> {
+                val r0 = num().toDouble(); num(); num()
+                val large = num() != 0f; val sweep = num() != 0f
+                val nx = num(); val ny = num()
+                val dx = (nx - x).toDouble(); val dy = (ny - y).toDouble()
+                val len = Math.hypot(dx, dy); val r = maxOf(r0, len / 2)
+                val h = Math.sqrt(maxOf(0.0, r * r - len * len / 4)) * if (large == sweep) -1 else 1
+                val cx = (x + nx) / 2 - h * dy / len; val cy = (y + ny) / 2 + h * dx / len
+                val a0 = Math.toDegrees(Math.atan2(y - cy, x - cx)); val a1 = Math.toDegrees(Math.atan2(ny - cy, nx - cx))
+                var turn = (a1 - a0) % 360
+                if (sweep && turn < 0) turn += 360 else if (!sweep && turn > 0) turn -= 360
+                p.arcTo((cx - r).toFloat(), (cy - r).toFloat(), (cx + r).toFloat(), (cy + r).toFloat(), a0.toFloat(), turn.toFloat(), false)
+                x = nx; y = ny
+            }
+        }
+    }
+    return p
+}
+
+/** Icon geometry on a 24-unit grid. [body] is tinted and outlined, [lines] are strokes, [solid] is filled. See ICONS.md. */
+class Glyph(val body: String = "", val lines: String = "", val solid: String = "") {
+    private fun parse(d: String): Path? = if (d.isEmpty()) null else parsePath(d)
+    val bodyPath by lazy { parse(body) }
+    val linesPath by lazy { parse(lines) }
+    val solidPath by lazy { parse(solid) }
+}
+
+object Icons {
+    val MORE = Glyph(solid = "M10.4 5.5A1.6 1.6 0 1 1 13.6 5.5A1.6 1.6 0 1 1 10.4 5.5ZM10.4 12A1.6 1.6 0 1 1 13.6 12A1.6 1.6 0 1 1 10.4 12ZM10.4 18.5A1.6 1.6 0 1 1 13.6 18.5A1.6 1.6 0 1 1 10.4 18.5Z")
+    val OPEN = Glyph(body = "M3 17.5V6.5A2 2 0 0 1 5 4.5H9L11.5 7.5H19A2 2 0 0 1 21 9.5V17.5A2 2 0 0 1 19 19.5H5A2 2 0 0 1 3 17.5Z", lines = "M3 11.5H21")
+    val SAVE = Glyph(body = "M4 6A2 2 0 0 1 6 4H15.5L20 8.5V18A2 2 0 0 1 18 20H6A2 2 0 0 1 4 18Z", lines = "M8 4V8.5H14V4M8 20V14H16V20")
+    val UNDO = Glyph(lines = "M8.5 5L4 9.5L8.5 14M4 9.5H14.5A5 5 0 0 1 14.5 19.5H9")
+    val REDO = Glyph(lines = "M15.5 5L20 9.5L15.5 14M20 9.5H9.5A5 5 0 0 0 9.5 19.5H15")
+    val SEARCH = Glyph(body = "M4 10.5A6.5 6.5 0 1 1 17 10.5A6.5 6.5 0 1 1 4 10.5Z", lines = "M15.3 15.3L20 20")
+    val BACK = Glyph(lines = "M11 5L4 12L11 19M4 12H20")
+    val KEYBOARD = Glyph(body = "M3 8A2 2 0 0 1 5 6H19A2 2 0 0 1 21 8V16A2 2 0 0 1 19 18H5A2 2 0 0 1 3 16Z", lines = "M8.5 14.5H15.5", solid = "M6 10.2A1 1 0 1 1 8 10.2A1 1 0 1 1 6 10.2ZM9.3 10.2A1 1 0 1 1 11.3 10.2A1 1 0 1 1 9.3 10.2ZM12.7 10.2A1 1 0 1 1 14.7 10.2A1 1 0 1 1 12.7 10.2ZM16 10.2A1 1 0 1 1 18 10.2A1 1 0 1 1 16 10.2Z")
+    val LOCK = Glyph(body = "M5 12.5A2 2 0 0 1 7 10.5H17A2 2 0 0 1 19 12.5V18A2 2 0 0 1 17 20H7A2 2 0 0 1 5 18Z", lines = "M8 10.5V7.5A4 4 0 0 1 16 7.5V10.5M12 14.5V16")
+    val ADD = Glyph(lines = "M12 5V19M5 12H19")
+    val CLOSE = Glyph(lines = "M6 6L18 18M18 6L6 18")
+    val UP = Glyph(lines = "M5.5 15L12 8.5L18.5 15")
+    val DOWN = Glyph(lines = "M5.5 9L12 15.5L18.5 9")
+    val NEW_FILE = Glyph(body = "M5 5A2 2 0 0 1 7 3H13.5L19 8.5V19A2 2 0 0 1 17 21H7A2 2 0 0 1 5 19Z", lines = "M13.5 3V8.5H19M12 12V17M9.5 14.5H14.5")
+    val SAVE_AS = Glyph(lines = "M12 4V14.5M7.5 10.5L12 15L16.5 10.5M4 15V18A2 2 0 0 0 6 20H18A2 2 0 0 0 20 18V15")
+    val RENAME = Glyph(body = "M4 20L5 15.5L15.5 5A2.45 2.45 0 0 1 19 8.5L8.5 19Z", lines = "M13.2 7.3L16.7 10.8")
+    val REPLACE = Glyph(lines = "M5 8H19M15.5 4.5L19 8L15.5 11.5M19 16H5M8.5 12.5L5 16L8.5 19.5")
+    val GOTO = Glyph(lines = "M4 6H20M4 12H9M4 18H9M13 15H20M16.5 11.5L20 15L16.5 18.5")
+    val WRAP = Glyph(lines = "M4 6H20M4 12H17A3 3 0 0 1 17 18H12M14.5 15.5L12 18L14.5 20.5M4 18H8")
+    val SETTINGS = Glyph(body = "M10.21 5.54L10.48 3.13L13.52 3.13L13.79 5.54L15.30 6.17L17.20 4.65L19.35 6.80L17.83 8.70L18.46 10.21L20.87 10.48L20.87 13.52L18.46 13.79L17.83 15.30L19.35 17.20L17.20 19.35L15.30 17.83L13.79 18.46L13.52 20.87L10.48 20.87L10.21 18.46L8.70 17.83L6.80 19.35L4.65 17.20L6.17 15.30L5.54 13.79L3.13 13.52L3.13 10.48L5.54 10.21L6.17 8.70L4.65 6.80L6.80 4.65L8.70 6.17Z", lines = "M9.2 12A2.8 2.8 0 1 1 14.8 12A2.8 2.8 0 1 1 9.2 12Z")
+    val CHECK = Glyph(lines = "M5 12.5L10 17.5L19 7")
+}
+
+/** Draws its shapes into a bitmap once and reuses it. Stroked paths are slow to redraw on every scrolled frame. */
+abstract class CachedDrawable : Drawable() {
+    private var cache: Bitmap? = null
+    protected fun changed() { cache = null; invalidateSelf() }
+    protected abstract fun paintTo(c: Canvas, w: Float, h: Float)
+    override fun onBoundsChange(b: Rect) { cache = null }
+    final override fun draw(c: Canvas) {
+        val b = bounds
+        if (b.isEmpty) return
+        val bmp = cache ?: Bitmap.createBitmap(b.width(), b.height(), Bitmap.Config.ARGB_8888).also {
+            it.density = Bitmap.DENSITY_NONE
+            paintTo(Canvas(it), b.width().toFloat(), b.height().toFloat()); cache = it
+        }
+        c.drawBitmap(bmp, b.left.toFloat(), b.top.toFloat(), null)
+    }
     override fun setAlpha(a: Int) {}
     override fun setColorFilter(f: ColorFilter?) {}
     @Deprecated("") override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+class PathIcon(private val glyph: Glyph, private val size: Int, tint: Int = Color.WHITE) : CachedDrawable() {
+    var tintColor: Int = tint
+        set(v) { if (field != v) { field = v; changed() } }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 1.8f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+    override fun paintTo(c: Canvas, w: Float, h: Float) {
+        c.scale(w / 24f, h / 24f)
+        glyph.bodyPath?.let {
+            paint.style = Paint.Style.FILL; paint.color = (tintColor and 0xFFFFFF) or (41 shl 24); c.drawPath(it, paint)
+            paint.style = Paint.Style.STROKE; paint.color = tintColor; c.drawPath(it, paint)
+        }
+        paint.color = tintColor
+        glyph.linesPath?.let { paint.style = Paint.Style.STROKE; c.drawPath(it, paint) }
+        glyph.solidPath?.let { paint.style = Paint.Style.FILL; c.drawPath(it, paint) }
+    }
+    override fun getIntrinsicWidth() = size
+    override fun getIntrinsicHeight() = size
 }
 
 object Badges {
@@ -95,34 +172,25 @@ object Badges {
 }
 
 /** File-shaped badge: gradient page, folded corner, language label. */
-class FileBadge(private val label: String, private val color: Int, private val showLabel: Boolean = true) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); textAlign = Paint.Align.CENTER
-    }
-    override fun draw(c: Canvas) {
-        val b = bounds
-        val w = b.width().toFloat(); val h = b.height().toFloat()
+class FileBadge(private val label: String, private val color: Int, private val showLabel: Boolean = true) : CachedDrawable() {
+    override fun paintTo(c: Canvas, w: Float, h: Float) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val r = w * 0.2f; val fold = w * 0.36f
         val body = Path().apply { addRoundRect(0f, 0f, w, h, r, r, Path.Direction.CW) }
         val cut = Path().apply { moveTo(w - fold, 0f); lineTo(w, 0f); lineTo(w, fold); close() }
         body.op(cut, Path.Op.DIFFERENCE)
-        val n = c.save()
-        c.translate(b.left.toFloat(), b.top.toFloat())
-        paint.shader = LinearGradient(0f, 0f, w, h, ColorUtils.blendARGB(color, Color.WHITE, 0.28f), ColorUtils.blendARGB(color, Color.BLACK, 0.18f), Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, 0f, w, h, blend(color, Color.WHITE, 0.28f), blend(color, Color.BLACK, 0.18f), Shader.TileMode.CLAMP)
         c.drawPath(body, paint)
         paint.shader = null
-        val flap = Path().apply { moveTo(w - fold, 0f); lineTo(w - fold, fold); lineTo(w, fold); close() }
         paint.color = Color.argb(95, 255, 255, 255)
-        c.drawPath(flap, paint)
+        c.drawPath(Path().apply { moveTo(w - fold, 0f); lineTo(w - fold, fold); lineTo(w, fold); close() }, paint)
         if (showLabel) {
-            txt.color = if (ColorUtils.calculateLuminance(color) > 0.55) 0xFF1B1B1B.toInt() else Color.WHITE
+            val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); textAlign = Paint.Align.CENTER
+            }
+            txt.color = if (Color.luminance(color) > 0.55) 0xFF1B1B1B.toInt() else Color.WHITE
             txt.textSize = w * when (label.length) { 1 -> 0.5f; 2 -> 0.4f; else -> 0.32f }
             c.drawText(label, w / 2f, h * 0.68f + txt.textSize * 0.3f, txt)
         }
-        c.restoreToCount(n)
     }
-    override fun setAlpha(a: Int) {}
-    override fun setColorFilter(f: ColorFilter?) {}
-    @Deprecated("") override fun getOpacity() = PixelFormat.TRANSLUCENT
 }

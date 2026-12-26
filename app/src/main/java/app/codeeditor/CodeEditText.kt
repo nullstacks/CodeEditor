@@ -50,7 +50,7 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
     var onCursor: (() -> Unit)? = null
     var onZoom: ((Float) -> Unit)? = null
     var wrap = false
-        set(v) { field = v; setHorizontallyScrolling(!v); if (v) scrollTo(0, scrollY) }
+        set(v) { if (field == v) return; field = v; setHorizontallyScrolling(!v); if (v) scrollTo(0, scrollY) }
 
     private val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE; textAlign = Paint.Align.RIGHT }
     private val fill = Paint()
@@ -61,6 +61,29 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         return numCache[n] ?: n.toString().also { numCache[n] = it }
     }
     private val lineIndex = LineIndex()
+    /** Lines in the whole document. Sets the gutter width before the text is in, since a width change lays everything out again. */
+    var totalLines = 1
+        set(v) { field = v; if (ready) updateGutter() }
+    /** Asks the owner to add the part of a big file that is still waiting. */
+    var onNeedAll: (() -> Unit)? = null
+    private var appending = false
+    /** More of the file is still being added after the current end. */
+    var loadingMore = false
+
+    /** Adds the next part of a file being opened. It is not an edit, so it skips the filters, undo history and full recolor. */
+    fun appendLoaded(s: CharSequence) {
+        val ed = text
+        val a = selectionStart; val b = selectionEnd
+        val atEnd = b == ed.length        // a cursor at the end follows the end of the file
+        val f = ed.filters
+        appending = true
+        ed.filters = emptyArray()
+        try { ed.append(s) } finally { ed.filters = f; appending = false }
+        if (!atEnd && a >= 0 && (selectionStart != a || selectionEnd != b)) setSelection(a, b)
+        if (!hlQueued) scheduleHl(0)
+    }
+
+    override fun onTextContextMenuItem(id: Int): Boolean { onNeedAll?.invoke(); return super.onTextContextMenuItem(id) }
     private var hs = -1
     private var he = -1
     private var hlQueued = false
@@ -99,7 +122,9 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         setLineSpacing(0f, 1.18f)
         hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
         filters = arrayOf(InputFilter { src, s, e, dest, ds, _ ->
-            if (!rawEdit && autoIndent && e - s == 1 && src[s] == '\n') {
+            // Text typed at the end would land in the middle of the file once the rest arrives.
+            if (loadingMore && !rawEdit && e > s && ds == dest.length) ""
+            else if (!rawEdit && autoIndent && e - s == 1 && src[s] == '\n') {
                 var ls = ds
                 while (ls > 0 && dest[ls - 1] != '\n') ls--
                 var i = ls
@@ -157,6 +182,12 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         return Pair(position.line, offset - position.lineStart + 1)
     }
 
+    /** Text offset just past the last line on screen. */
+    fun lastVisible(): Int {
+        val l = layout ?: return 0
+        return l.getLineEnd(l.getLineForVertical(max(0, scrollY + height - paddingTop)))
+    }
+
     // ---------- highlighting ----------
     private fun scheduleHl(delay: Long) { hlQueued = true; removeCallbacks(hlRun); postDelayed(hlRun, delay) }
     private fun rehighlight() { hs = -1; he = -1; if (ready) scheduleHl(0) }
@@ -180,21 +211,30 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         if (e - s > 300_000) { clearSpans(ed); hs = s; he = e; invalidate(); return }
         // Match on a small String copy of the window: String.charAt is far cheaper than going through the Editable.
         val win = TextUtils.substring(ed, s, e)
-        val old = ed.getSpans(0, ed.length, TokenSpan::class.java)
-        var used = 0
+        // Every span change makes TextView redraw, so touch only the tokens that differ from what is already there.
+        val old = HashMap<Int, TokenSpan>()
+        val spare = ArrayList<TokenSpan>()
+        for (sp in ed.getSpans(0, ed.length, TokenSpan::class.java)) old.put(ed.getSpanStart(sp), sp)?.let { spare.add(it) }
+        val fresh = ArrayList<IntArray>()
         lg.scan(win) { a, b, kind ->
             val col = when (kind) { 1 -> pal.cmt; 2 -> pal.str; 3 -> pal.num; 4 -> pal.kw; else -> pal.typ }
-            val sp = if (used < old.size) old[used++].also { it.color = col } else TokenSpan(col)
-            ed.setSpan(sp, s + a, s + b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val sp = old[s + a]
+            if (sp != null && sp.color == col && ed.getSpanEnd(sp) == s + b) old.remove(s + a)
+            else fresh.add(intArrayOf(s + a, s + b, col))
         }
-        for (i in used until old.size) ed.removeSpan(old[i])
+        spare.addAll(old.values)
+        for (t in fresh) {
+            val sp = (if (spare.isEmpty()) null else spare.removeAt(spare.size - 1))?.also { it.color = t[2] } ?: TokenSpan(t[2])
+            ed.setSpan(sp, t[0], t[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        for (sp in spare) ed.removeSpan(sp)
         hs = s; he = e
         invalidate()
     }
 
     // ---------- gutter ----------
     private fun updateGutter() {
-        val digits = max(3, lineCount.toString().length)
+        val digits = max(3, totalLines.toString().length)
         val w = if (!showLineNumbers) 0 else (numPaint.measureText("0") * digits + dp(22)).toInt()
         if (w != gutterW) { gutterW = w; setPadding(if (w == 0) dp(14) else w + dp(10), dp(8), dp(6), dp(8)) }
     }
@@ -214,10 +254,10 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
         super.onTextChanged(t, start, before, count)
         if (!ready) return
         lineIndex.invalidateFrom(start)
+        if (appending) { mcValid = false; return }
         mcValid = false; curS = -1; curE = -1
         hs = -1; he = -1
-        updateGutter()
-        scheduleHl(if (count + before > 200) 0 else 90)
+        scheduleHl(if (count + before > 200) 0 else 50)
     }
 
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
@@ -227,7 +267,8 @@ class CodeEditText(ctx: Context) : EditText(ctx) {
 
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
-        if (ready) { scheduleHl(25); showThumb() }
+        // Never push back a pass that is already queued, or a long fling would show plain text until it stops.
+        if (ready) { if (!hlQueued) scheduleHl(0); showThumb() }
     }
 
     // ---------- fast scroller ----------

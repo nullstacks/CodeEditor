@@ -1,5 +1,7 @@
 package app.codeeditor
 
+import android.text.TextUtils
+
 internal class LineIndex {
     data class Position(val line: Int, val lineStart: Int)
 
@@ -7,6 +9,7 @@ internal class LineIndex {
 
     private val checkpoints = arrayListOf(Checkpoint(0, Position(1, 0)))
     private var recent = checkpoints[0]
+    private val buffer = CharArray(BLOCK_SIZE)
 
     fun invalidateFrom(offset: Int) {
         while (checkpoints.last().offset > offset) checkpoints.removeAt(checkpoints.lastIndex)
@@ -21,8 +24,14 @@ internal class LineIndex {
         var line = current.position.line
         var lineStart = current.position.lineStart
         var nextBlock = checkpoints.size * BLOCK_SIZE
+        // Copy in blocks: reading a big Editable one character at a time is slow.
+        var from = current.offset
         for (i in current.offset until offset) {
-            if (text[i] == '\n') {
+            if (i == current.offset || i == from + BLOCK_SIZE) {
+                from = i
+                TextUtils.getChars(text, i, minOf(offset, i + BLOCK_SIZE), buffer, 0)
+            }
+            if (buffer[i - from] == '\n') {
                 line++
                 lineStart = i + 1
             }

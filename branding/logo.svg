@@ -1,21 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" role="img" aria-labelledby="title">
-  <title id="title">Code Editor Cloud Brackets app icon</title>
+  <title id="title">Code Editor app icon</title>
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="192" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#2E204C"/>
-      <stop offset="1" stop-color="#150F29"/>
+      <stop stop-color="#4C7DF0"/>
+      <stop offset="1" stop-color="#2348B8"/>
     </linearGradient>
   </defs>
   <rect width="192" height="192" rx="43" fill="url(#tile)"/>
-  <g fill="none" stroke="#E9DFFF" stroke-linecap="round" stroke-linejoin="round">
-    <path id="cloud" stroke-width="9" d="M44 77
-      C46 57 63 42 83 42 C95 42 106 47 113 56
-      C120 52 127 51 134 52 C152 54 166 69 166 87
-      C166 89 166 91 165 93 C174 101 177 110 176 120
-      C174 138 159 150 142 149 C138 149 133 148 129 146
-      C122 156 110 162 97 162 C83 162 71 156 63 145
-      C59 146 55 147 50 146 C31 145 17 130 17 113
-      C17 97 27 84 44 77Z"/>
-    <path id="closing-tag" stroke-width="8" d="m76 89-16 11 16 11m13 5 15-32m13 5 16 11-16 11"/>
-  </g>
+  <path transform="translate(96 96) scale(.86) translate(-96.5 -102)" fill="#F0F5FF" fill-rule="evenodd" d="M63.33 141.61A32 32 0 1 1 45.02 81.25A38 38 0 0 1 113.16 56.89A35 35 0 0 1 165 95.31A31 31 0 0 1 128.5 145.25A38 38 0 0 1 63.33 141.61ZM65.4 77.4L45.4 97.4A6.5 6.5 0 0 0 45.4 106.6L65.4 126.6A6.5 6.5 0 0 0 74.6 117.4L59.19 102L74.6 86.6A6.5 6.5 0 0 0 65.4 77.4ZM110.25 75.79L94.25 131.79A6.5 6.5 0 0 1 81.75 128.21L97.75 72.21A6.5 6.5 0 0 1 110.25 75.79ZM126.6 77.4L146.6 97.4A6.5 6.5 0 0 1 146.6 106.6L126.6 126.6A6.5 6.5 0 0 1 117.4 117.4L132.81 102L117.4 86.6A6.5 6.5 0 0 1 126.6 77.4Z"/>
 </svg>
