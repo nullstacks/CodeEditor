@@ -1,0 +1,71 @@
+Code Editor Source-Available License
+Version 1.0, December 2026
+
+Copyright (c) 2026 Pushkar (https://github.com/truepushkar)
+All rights reserved, except as stated below.
+
+Code Editor is source-available. It is not open source software.
+
+1. What this license covers
+
+"Code Editor" means the source code, builds, documentation, artwork, name and logo
+in this repository, except the third-party material described in section 5.
+"You" means any person or organization using Code Editor.
+
+2. What you may do
+
+You may, free of charge:
+
+  a. install and use official Code Editor releases, including at work;
+  b. read and study the source code;
+  c. build and modify Code Editor for your own private use on devices you control;
+  d. fork this repository on GitHub, as GitHub's Terms of Service allow, and use
+     that fork to prepare contributions to the official repository.
+
+3. What you may not do
+
+Without prior written permission from the copyright holder, you may not:
+
+  a. publish or list Code Editor, or any modified or derived version, on Google Play
+     or any other app store, download site or software repository;
+  b. otherwise distribute, share, sell, rent, sublicense or host copies or builds
+     of Code Editor, modified or not, whether paid or free;
+  c. use substantial parts of Code Editor's code, design or artwork in another product
+     that is distributed or offered to others;
+  d. use the Code Editor name or logo, or anything confusingly similar, for
+     another app, or suggest that you made or are endorsed by Code Editor;
+  e. remove or change copyright, license or attribution notices.
+
+Linking to the official repository or its releases page is always allowed.
+
+4. Contributions
+
+You keep the copyright in contributions you submit. By submitting one, you
+confirm that you have the right to do so, and you grant the copyright holder a
+perpetual, worldwide, non-exclusive, royalty-free, irrevocable license to use,
+modify, distribute, sublicense and relicense it as part of Code Editor, including in
+app stores and under other terms.
+
+5. Third-party material
+
+Third-party material, including the Gradle wrapper, retains its own licenses.
+Nothing in this license limits the rights those licenses give you. Where they
+conflict with this license for that material, the third-party licenses apply.
+
+6. Termination
+
+Your rights under this license end if you break its terms. They are restored if
+you stop and correct the breach within 30 days of being notified. Rights that
+the law gives you and that cannot be limited by a license are not affected.
+
+7. No warranty
+
+CODE EDITOR IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. TO THE EXTENT PERMITTED BY LAW, THE COPYRIGHT HOLDER IS NOT
+LIABLE FOR ANY CLAIM, DAMAGES, DATA LOSS OR OTHER LIABILITY ARISING FROM CODE EDITOR
+OR ITS USE.
+
+8. Permission requests
+
+To ask for permission, open an issue at https://github.com/nullstacks/CodeEditor/issues

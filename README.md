@@ -10,6 +10,8 @@
   <a href="https://github.com/nullstacks/CodeEditor/releases/latest">Download the signed APK</a> · Android 7.0+
 </p>
 
+Code Editor is [source-available](LICENSE). You can use official releases and build private modifications. Publishing or distributing the app or a modified version requires prior written permission from the copyright holder.
+
 ## Screenshots
 
 <table>
@@ -49,6 +51,13 @@ Download the signed APK and open it on an Android 7.0 or newer device. To update
 | F3 / Shift+F3 | Next / previous match while Find is open |
 
 Regex replacements support capture groups (`$1` through `$9`), newlines (`\n`), and tabs (`\t`).
+
+## Community
+
+- [Report a bug or suggest a feature](https://github.com/nullstacks/CodeEditor/issues/new/choose)
+- [Read the accessibility statement or report a barrier](ACCESSIBILITY.md)
+- [Report a security concern privately](SECURITY.md)
+- [Contribute a change](CONTRIBUTING.md) and review the [code of conduct](CODE_OF_CONDUCT.md)
 
 ## Build from source
 
