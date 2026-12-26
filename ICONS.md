@@ -19,6 +19,8 @@ The icons inside Code Editor are drawn for this app. They live in the `Icons` ob
 | Menu | 22dp, tick 20dp | 48dp high |
 | Tabs | 14dp close | 40dp wide or more |
 
+The touch highlight of an icon button is always a true circle around the icon: 40dp, or 32dp for the tab close button. Use `discRipple()`.
+
 ## Shared parts
 
 - New file uses the same page shape as the file badge, with the corner folded at the top right.

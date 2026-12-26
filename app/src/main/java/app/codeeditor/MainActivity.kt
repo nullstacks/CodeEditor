@@ -255,7 +255,7 @@ class MainActivity : Activity() {
         val fg = if (kbLocked) (if (pal.dark) pal.bg else Color.WHITE) else pal.text
         lockBtn.setImageDrawable(PathIcon(if (kbLocked) Icons.LOCK else Icons.KEYBOARD, dp(22), fg))
         lockBtn.describe(if (kbLocked) "Unlock keyboard" else "Lock keyboard")
-        lockBtn.background = if (kbLocked) rr(pal.accent, 12) else ripple(pal.accent, 22)
+        lockBtn.discRipple(pal.accent, fill = if (kbLocked) pal.accent else null)
     }
 
     private fun setKbLock(on: Boolean) {
@@ -329,14 +329,14 @@ class MainActivity : Activity() {
             val ic = PathIcon(path, dp(glyph), color)
             setImageDrawable(ic); tag = ic
             scaleType = ImageView.ScaleType.CENTER
-            background = ripple(pal.accent, 22)
+            discRipple(pal.accent, if (glyph < 20) 32 else 40)
             describe(label)
             setOnClickListener { click() }
         }
 
     private fun barIcon(path: Glyph, label: String, click: () -> Unit): ImageView {
         val v = mkIcon(path, label, 22, pal.text, click)
-        themed { (v.tag as PathIcon).tintColor = pal.text; v.background = ripple(pal.accent, 22); v.invalidate() }
+        themed { (v.tag as PathIcon).tintColor = pal.text; v.discRipple(pal.accent); v.invalidate() }
         return v
     }
 
@@ -405,48 +405,55 @@ class MainActivity : Activity() {
         symDiv = divider()
         root.addView(symDiv, lp(MATCH, 1))
         val sym = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
-        symRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
+        symRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), 0, dp(5), 0) }
+        sym.isHorizontalFadingEdgeEnabled = true; sym.setFadingEdgeLength(dp(20))
         sym.addView(symRow, FrameLayout.LayoutParams(WRAP, MATCH))
         themed { sym.setBackgroundColor(pal.surface) }
-        symRow.addView(barIcon(Icons.UNDO, "Undo") { editor.onTextContextMenuItem(android.R.id.undo) }, lp(dp(44), dp(44)))
-        symRow.addView(barIcon(Icons.REDO, "Redo") { editor.onTextContextMenuItem(android.R.id.redo) }, lp(dp(44), dp(44)))
         // Offscreen for the first frame and cheap to add right after it, so the editor appears sooner.
         symRow.post { addSymbolKeys() }
         val wrapBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         themed { wrapBar.setBackgroundColor(pal.surface) }
         lockBtn = mkIcon(Icons.KEYBOARD, "Lock keyboard", 22, pal.text) { setKbLock(!kbLocked) }
         themed { refreshLock() }
-        wrapBar.addView(lockBtn, lp(dp(44), dp(44)).apply { leftMargin = dp(6); rightMargin = dp(2) })
+        wrapBar.addView(lockBtn, lp(dp(44), MATCH).apply { leftMargin = dp(4) })
+        wrapBar.addView(barIcon(Icons.UNDO, "Undo") { editor.onTextContextMenuItem(android.R.id.undo) }, lp(dp(44), MATCH))
+        wrapBar.addView(barIcon(Icons.REDO, "Redo") { editor.onTextContextMenuItem(android.R.id.redo) }, lp(dp(44), MATCH).apply { rightMargin = dp(4) })
         wrapBar.addView(divider(), lp(1, dp(22)))
         wrapBar.addView(sym, lp(0, MATCH, 1f))
         symBar = wrapBar
-        root.addView(wrapBar, lp(MATCH, dp(48)))
+        root.addView(wrapBar, lp(MATCH, dp(46)))
 
         // ---- status bar
-        val st = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(14), 0) }
+        val st = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(7), 0, dp(14), 0) }
         st1 = TextView(this).apply {
-            textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(4), 0)
+            textSize = 11f; maxLines = 1; includeFontPadding = false; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(4), 0)
             describe(null, "Go to line"); setOnClickListener { gotoLine() }
         }
-        st2 = TextView(this).apply { textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.START; gravity = Gravity.END }
-        themed { st.setBackgroundColor(pal.surface); st1.setTextColor(pal.sub); st2.setTextColor(pal.sub); st1.background = ripple(pal.accent, 10) }
+        st2 = TextView(this).apply { textSize = 11f; maxLines = 1; includeFontPadding = false; ellipsize = TextUtils.TruncateAt.START; gravity = Gravity.END }
+        themed { st.setBackgroundColor(pal.surface); st1.setTextColor(pal.sub); st2.setTextColor(pal.sub); st1.background = ripple(pal.accent, 6) }
         // Shared by weight: with WRAP every cursor move would lay out the whole screen again.
         st.addView(st1, lp(0, MATCH, 1f)); st.addView(st2, lp(0, WRAP, 1.6f))
         statusBar = st
-        root.addView(st, lp(MATCH, dp(32)))
+        root.addView(st, lp(MATCH, max(dp(22), st1.lineHeight + dp(6))))        // taller only for large text
     }
 
     private fun addSymbolKeys() {
         val firstThemer = themers.size
+        val gap = dp(5) / 2
         val keys = listOf("TAB", "{", "}", "(", ")", "[", "]", "<", ">", ";", ":", "\"", "'", "=", "+", "-", "*", "/", "\\", "|", "&", "!", "?", "#", "\$", "%", "_", "~", "`", ",", ".")
         for (k in keys) {
             val t = TextView(this).apply {
-                text = k; gravity = Gravity.CENTER; textSize = if (k == "TAB") 13f else 18f; typeface = Typeface.MONOSPACE
+                text = k; gravity = Gravity.CENTER; textSize = if (k == "TAB") 12f else 16f; includeFontPadding = false; typeface = Typeface.MONOSPACE
                 describe(symbolNames[k])
                 setOnClickListener { editor.insert(if (k == "TAB") editor.tabStr else k) }
             }
-            themed { t.setTextColor(if (k == "TAB") pal.accent else pal.text); t.background = ripple(pal.accent, 10) }
-            symRow.addView(t, lp(if (k == "TAB") dp(52) else dp(42), dp(44)))
+            themed {
+                t.setTextColor(if (k == "TAB") pal.accent else pal.text)
+                // The key is drawn smaller than the view, so the gaps between keys can be tapped too.
+                t.background = InsetDrawable(ripple(pal.accent, 8, rr(pal.surface2, 8)), gap, dp(6), gap, dp(6))
+                t.setPadding(0, 0, 0, 0)
+            }
+            symRow.addView(t, lp(if (k == "TAB") dp(51) else dp(41), MATCH))
         }
         themers.subList(firstThemer, themers.size).forEach { it() }
     }
@@ -473,7 +480,7 @@ class MainActivity : Activity() {
         val icons = !narrow()
         addBtn.visibility = if (narrow()) View.GONE else View.VISIBLE
         // What the bar leaves for a name: the screen without the four buttons, the rest of a tab, and a peek at the next one.
-        val nameMax = dp((screen - 12 - 69 - if (icons) 4 * 44 + 24 + 16 else 3 * 44).coerceIn(64, 200))
+        val nameMax = dp((screen - 12 - 69 - if (icons) 4 * 44 + 24 + (if (docs.size > 1) 16 else 0) else 3 * 44).coerceIn(64, 200))
         docs.forEachIndexed { i, d ->
             val active = i == cur
             if (i > 0 && !active && i - 1 != cur) {

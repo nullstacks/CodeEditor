@@ -33,7 +33,7 @@ Download the signed APK and open it on an Android 7.0 or newer device. To update
 
 - **Syntax highlighting** by file extension for Kotlin, Java, Python, JavaScript, TypeScript, Rust, JSON, Markdown, and more.
 - **One compact top bar** with your open files as tabs. A dot marks unsaved changes. Use **+** to create or open files, and long-press a tab to rename its file. On very small screens, the **+** actions are in the More menu.
-- **Tabbed editing** with line numbers, auto-indent, undo and redo, optional word wrap, and a symbol bar for common coding characters.
+- **Tabbed editing** with line numbers, auto-indent, optional word wrap, and a symbol bar for common coding characters. Undo and redo always stay in reach.
 - **Find and replace** with match case, whole-word matching, regular expressions, visible match highlights, and replace all in one undoable edit.
 - **File management** through Android’s document picker, including opening multiple files, saving copies, and renaming when the storage provider supports it.
 - **Editor preferences** for theme, accent colour, font, text spacing, indentation, and optional autosave.

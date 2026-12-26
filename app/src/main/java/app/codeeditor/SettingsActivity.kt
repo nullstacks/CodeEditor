@@ -225,7 +225,7 @@ class SettingsActivity : Activity() {
         val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(16), 0); setBackgroundColor(pal.surface) }
         val back = ImageView(ctx).apply {
             setImageDrawable(PathIcon(Icons.BACK, dp(24), pal.text)); scaleType = ImageView.ScaleType.CENTER
-            background = ripple(22); describe("Back"); setOnClickListener { finish() }
+            discRipple(pal.accent); describe("Back"); setOnClickListener { finish() }
         }
         top.addView(back, lp(dp(48), dp(48)))
         top.addView(tv("Settings", 19f, pal.text, true), lp(0, WRAP, 1f).apply { leftMargin = dp(6) })

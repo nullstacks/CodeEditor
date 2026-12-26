@@ -3,9 +3,14 @@ package app.codeeditor
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
@@ -40,6 +45,21 @@ internal fun Activity.systemBarIcons(dark: Boolean) {
         val v = window.decorView
         v.systemUiVisibility = if (dark) v.systemUiVisibility or both else v.systemUiVisibility and both.inv()
     }
+}
+
+/** A circle of one size in the middle of any bounds, [dy] lower where an icon sits below the middle. */
+private class Disc(private val radius: Float, private val dy: Float, color: Int) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    override fun draw(c: Canvas) = c.drawCircle(bounds.exactCenterX(), bounds.exactCenterY() + dy, radius, paint)
+    override fun setAlpha(a: Int) {}
+    override fun setColorFilter(f: ColorFilter?) {}
+    @Deprecated("") override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/** Touch highlight for an icon button: a true circle around the icon, however large the button is. [fill] marks it as on. */
+internal fun View.discRipple(accent: Int, size: Int = 40, fill: Int? = null) {
+    val r = dp(size) / 2f; val dy = (paddingTop - paddingBottom) / 2f
+    background = RippleDrawable(ColorStateList.valueOf((accent and 0xFFFFFF) or 0x33000000), fill?.let { Disc(r, dy, it) }, Disc(r, dy, Color.WHITE))
 }
 
 internal fun dialogTheme(pal: Palette) = if (pal.dark) android.R.style.Theme_Material_Dialog_Alert
